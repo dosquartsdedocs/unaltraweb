@@ -15,7 +15,7 @@ weight: 20
 permalink: "/github-web-editing/"
 nav_title: GitHub Web Editing
 ---
-<p class="lede">GitHub Web is a supported path for small content updates. Editors coordinate through issues, one-task branches, and Draft pull requests; maintainers own local rendering, merge decisions, and manual deployment.</p>
+<p class="lede">GitHub Web is a supported path for small content updates. Editors coordinate through issues, one-task branches, and Draft pull requests; maintainers own validation, rendered review, merge decisions, and manual deployment.</p>
 
 ## Before Editing
 
@@ -81,6 +81,41 @@ After the editor requests review, the maintainer:
 5. Starts deployment manually only after the reviewed change is on `main` and publication is intended.
 
 Pushing a branch or merging to `main` does not publish a generated site. Local checks and renders do not deploy it either.
+
+## Optional Maintainer Cloud Check/Build
+
+Content editors can finish at the pull-request handoff without installing the
+heavy toolchain. A maintainer may group related content edits, record their exact
+branch commit and select one site profile for an explicitly requested check/build.
+That choice does not permit concurrent editing sessions or broaden reservations.
+
+The [prepared check/build-only increment]({{ '/reusable-workflows/' | relative_url }})
+is not yet an adopted cloud-preview service. A separately reviewed caller must
+pin a future immutable provider commit containing `site-check-build.yml`; neither
+the old integration pin nor `@main` is a substitute. Its full source SHA must
+match the selected caller branch commit. The runner must already have the exact
+declared runtime; a fresh hosted runner without it is **blocked**, with no implicit
+pull or installation.
+
+Inputs, rendered computations, diagrams/captures and provider receipts must
+already be prepared and fresh. Missing/stale work blocks the request rather than
+hydrating datasets, rerendering sources, refreshing metrics or updating the site.
+Custom Makefiles, consumer plugins and PDF-enabled manuals are outside this first
+slice. A passing source-only check is not a build, and a blocked/not-run build
+is not a successful test.
+
+The responsible maintainer must still review the rendered pages and any manual
+PDF/cover before approval. This increment does not upload its ephemeral output,
+provide a preview URL, run a permanent Jekyll server or replace that review. Local
+rendered review remains the available route until a separately qualified preview
+transport and child-site pilot exist. Citation verification, metrics updates,
+content configuration, scaffold/dependency updates and publication remain distinct
+explicit tasks; the legacy citation/network compatibility limits are not certified
+by this increment.
+
+After review and merge, publication remains a separate manual action on the exact
+reviewed `main` SHA. Do not weaken `reviewed_sha`, main-branch guards or human
+approval because an earlier check/build ran elsewhere.
 
 ## unaltremanual Publishing
 

@@ -18,6 +18,111 @@ Child sites should keep workflow files thin and call reusable workflows from the
 
 These wrappers should normally be manual-only. Use `workflow_dispatch` so a push or Dependabot pull request does not start a deploy unless someone explicitly asks for it.
 
+## Prepared check/build-only increment
+
+`site-check-build.yml` is a **preparatory source increment**, not a released,
+adopted cloud-preview service. It accepts only `workflow_call` from an explicitly
+manual `workflow_dispatch` caller, one full `source_sha` equal to the selected
+caller commit, and one profile: `unaltreselfie`, `unaltreprojecte`, `unaltredocs`
+or `unaltremanual`. A task branch may be checked; publication still requires the
+separately reviewed exact `main` commit.
+
+The provider validates its own canonical file and full immutable caller reference,
+then checks out that exact consumer source without persisted credentials, LFS or
+submodules. There is no command, URL, runner, Make override or image input.
+Both workflow and job grant only `contents: read`; there are no inherited secrets,
+publication environments, Pages/OIDC/package permissions, uploads or deployment.
+
+This first increment requires the runner to have the declared public MCP runtime
+**already provisioned**:
+`ghcr.io/dosquartsdedocs/unaltraweb-mcp@sha256:29b1559b4e91b98247baf227039dc553da504e9df1972299bcbb20a2ed5b029c`.
+Its recorded producer is `0466b782507dcf3537e25926bbdee59aabdb253e`, not the
+workflow's later provider commit. It verifies the local digest and revision label;
+there is no pull, build, dependency installation or fallback. **A fresh hosted
+runner without that image is blocked**, not a successful cloud test. Runtime
+provisioning and native/cloud qualification require separate explicit approval.
+Selecting this increment does not change the consumer's accepted runtime tuple.
+
+The original `site_check`, `build_site` and `html_audit` implementations back the
+CLI/MCP interfaces and package Make facade. The workflow calls those same APIs in
+the pinned runtime, not a replacement Jekyll recipe. It supports the package-owned
+Makefile only; local Make overrides, alternate `GNUmakefile`/`makefile` entrypoints,
+consumer `_plugins` and plugin configuration overrides are blocked rather
+than executed as a generic automation service. Input-preparation is **check-only**:
+missing datasets, stale computations/diagrams/captures, missing provider receipts
+or required corrections block the build. There is no hydration, render, metrics
+refresh, scaffold synchronization or dependency update. PDF-enabled manuals are
+blocked in this slice because their ignored preview products need separate
+preparation; the fresh manual scaffold with PDF disabled is supported.
+Only regular versioned source blobs enter staging: ignored/private prepared inputs
+are not imported from a host or recovered from storage by this increment. A plan
+that needs them is blocked rather than treated as prepared.
+
+The job has a 15-minute ceiling, serialized non-cancelling requests per repository
+and ref, and one isolated worker limited to two CPUs, 4 GiB and 256 processes.
+Worker execution is capped at ten minutes; only its exact create-returned container
+ID is removed, including after timeout. The worker has no network, Docker socket,
+Git credentials or host checkout mount; it receives bounded regular Git source
+blobs in an invocation-owned staging directory. Source limits are 4,096 files,
+4 MiB per blob and 256 MiB total; generated site limits are 4,096 files, 16 MiB
+per file and 256 MiB total. Links/submodules, tracked runtime caches and changed
+authoritative sources fail closed.
+This cleanup covers the controlled native-operation timeout, not sudden runner
+loss. An interrupted run without complete cleanup/result evidence is not
+certified and must never be reported as checked.
+
+The summary records source SHA/tree, provider SHA, runtime digest/ID, operation
+states and an ephemeral site fingerprint. Outputs are `state` and `site_sha256`;
+always inspect the job conclusion too. `checked` means all declared operations
+completed and exact-worker cleanup succeeded; `blocked` means a prerequisite is
+absent; `failed` means an invoked operation or evidence check failed; `not_run`
+means no execution report was produced. A failed/skipped step cannot become a
+checked summary. Reports are not human approval, model/domain certification or
+proof of a native/cloud run that has not happened.
+
+No caller is added to generated sites by this increment. First qualify and retain
+the provider at a permanent reviewed commit `A` containing the new workflow.
+Only a separately reserved adoption may add a thin caller such as this example:
+
+{% raw %}
+```yaml
+name: Check prepared site
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Full commit of the branch selected for this manual request.
+        required: true
+        type: string
+      site_profile:
+        required: true
+        type: choice
+        options: [unaltreselfie, unaltreprojecte, unaltredocs, unaltremanual]
+permissions:
+  contents: read
+jobs:
+  check:
+    permissions:
+      contents: read
+    uses: dosquartsdedocs/unaltraweb/.github/workflows/site-check-build.yml@<commit-A>
+    with:
+      source_sha: "${{ inputs.source_sha }}"
+      site_profile: "${{ inputs.site_profile }}"
+```
+{% endraw %}
+
+Replace `<commit-A>` only with that future reviewed full SHA, never `@main`, a
+version tag or the older `7db24abf…` integration pin that lacks this workflow.
+Do not add `secrets: inherit`. This example does not provision a runner or grant
+permission to dispatch it.
+
+**There is no downloadable site, preview URL or persistent Jekyll server.**
+The runner's `_site` is ephemeral. W2b must add a reviewed temporary-preview class
+through the existing Actions/S3 selector before promising rendered cloud review;
+the stable-manual `release_candidate` package is not a generic preview envelope.
+S3/S4 transport does not provide computation. A real child-site pilot, rendered
+human review and explicit manual publication remain separate decisions.
+
 ## Site deploy
 
 {% raw %}
@@ -128,7 +233,14 @@ jobs:
     uses: dosquartsdedocs/unaltraweb/.github/workflows/metrics-update.yml@main
 ```
 
-Metrics updates are manual and explicit. Normal site deploys remain static.
+Metrics updates are manual and explicit, preparing local BibTeX fields and summary
+data before Jekyll; updating counters is not factual reference verification. This
+does not certify every legacy render path as network-free: the conditional
+InspireHEP badge invokes a network-backed Liquid tag, and the Google Scholar tag
+also remains registered. W3 compatibility and citation/network qualification are
+separate work. The check/build worker's network isolation does not prove that
+legacy tags never attempt a query, and this increment does not change those tags,
+providers, defaults or consumer citations.
 
 ## Project computation images
 

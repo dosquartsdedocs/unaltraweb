@@ -1,0 +1,345 @@
+name: Reusable prepared site check and build
+
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        description: Full caller commit selected explicitly by a maintainer.
+        required: true
+        type: string
+      site_profile:
+        description: One of the four package-owned site profiles.
+        required: true
+        type: string
+    outputs:
+      state:
+        description: checked, failed, blocked or not_run; also inspect the job conclusion.
+        value: ${{ jobs.check-build.outputs.state }}
+      site_sha256:
+        description: Fingerprint of the ephemeral site only when every operation completed.
+        value: ${{ jobs.check-build.outputs.site_sha256 }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-check-build-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  check-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      state: ${{ steps.report.outputs.state }}
+      site_sha256: ${{ steps.report.outputs.site_sha256 }}
+    env:
+      SOURCE_SHA: ${{ inputs.source_sha }}
+      SITE_PROFILE: ${{ inputs.site_profile }}
+      CALLER_SHA: ${{ github.sha }}
+      CALLER_EVENT: ${{ github.event_name }}
+      CALLER_REF: ${{ github.ref }}
+      PROVIDER_REPOSITORY: ${{ job.workflow_repository }}
+      PROVIDER_SHA: ${{ job.workflow_sha }}
+      PROVIDER_REF: ${{ job.workflow_ref }}
+      PROVIDER_PATH: ${{ job.workflow_file_path }}
+      SITE_BUILD_IMAGE: ghcr.io/dosquartsdedocs/unaltraweb-mcp@sha256:29b1559b4e91b98247baf227039dc553da504e9df1972299bcbb20a2ed5b029c
+      RUNTIME_SOURCE: 0466b782507dcf3537e25926bbdee59aabdb253e
+    steps:
+      - name: Validate explicit manual caller
+        id: request
+        shell: bash
+        run: |
+          python3 -I -B - <<'PY'
+          import os
+          import re
+
+          def validate_request(env):
+              sha = env["SOURCE_SHA"]
+              if env["CALLER_EVENT"] != "workflow_dispatch":
+                  raise ValueError("Only an explicitly manual caller is supported")
+              if not env["CALLER_REF"].startswith("refs/heads/"):
+                  raise ValueError("Select a caller branch, not a tag or pull request")
+              if not re.fullmatch(r"[0-9a-f]{40}", sha) or sha == "0" * 40 or sha != env["CALLER_SHA"]:
+                  raise ValueError("source_sha must equal the exact selected caller commit")
+              if env["SITE_PROFILE"] not in {"unaltreselfie", "unaltreprojecte", "unaltredocs", "unaltremanual"}:
+                  raise ValueError("Select exactly one supported site profile")
+              if (env["PROVIDER_REPOSITORY"] != "dosquartsdedocs/unaltraweb"
+                      or not re.fullmatch(r"[0-9a-f]{40}", env["PROVIDER_SHA"])
+                      or env["PROVIDER_SHA"] == "0" * 40
+                      or env["PROVIDER_PATH"] != ".github/workflows/site-check-build.yml"
+                      or env["PROVIDER_REF"] != env["PROVIDER_REPOSITORY"] + "/"
+                          + env["PROVIDER_PATH"] + "@" + env["PROVIDER_SHA"]):
+                  raise ValueError("Use the canonical provider at a reviewed immutable commit")
+
+          if __name__ == "__main__":
+              validate_request(os.environ)
+          PY
+
+      - name: Checkout exact caller source
+        id: checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ inputs.source_sha }}
+          persist-credentials: false
+          submodules: false
+          lfs: false
+
+      - name: Check and build prepared source without publication
+        id: execute
+        shell: bash
+        run: |
+          python3 -I -B - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path, PurePosixPath
+          import re
+          import subprocess
+          import tempfile
+          import uuid
+
+          # The same APIs back the original CLI/MCP and package Make facade.
+          # No consumer-supplied command, Make override, socket or credential enters this program.
+          CONTAINER_PROGRAM = r'''
+          import hashlib
+          import json
+          from pathlib import Path
+          import sys
+
+          def check_build(project, profile, api, prepare):
+              operations = {name: "not_run" for name in ("inputs", "site_check", "build_site", "html_audit")}
+              result = {"state": "blocked", "operations": operations, "reason": "preconditions"}
+              phase = "inputs"
+              try:
+                  config = api.site_config(project)
+                  if api.site_profile(config) != profile:
+                      result["reason"] = "profile_mismatch"
+                      return result
+                  expected = api._managed_scaffold_payloads(project, config=config)[Path("Makefile")]
+                  if ((project / "Makefile").read_bytes() != expected
+                          or any((project / name).exists() for name in ("GNUmakefile", "makefile", "_plugins"))
+                          or config.get("plugins") or config.get("plugins_dir", "_plugins") != "_plugins"):
+                      result["reason"] = "unsupported_custom_controls"
+                      return result
+                  if config.get("unaltraweb", {}).get("manual", {}).get("pdf", {}).get("enabled") is True:
+                      result["reason"] = "manual_pdf_requires_separate_preparation"
+                      return result
+                  path = project / ".unaltraweb/input-preparation.json"
+                  if path.exists():
+                      prepare(project, ".unaltraweb/input-preparation.json",
+                              hashlib.sha256(path.read_bytes()).hexdigest(), check_only=True)
+                  operations["inputs"] = "checked"
+                  phase = "site_check"
+                  if api.site_check(project, Path("/opt/unaltraweb")).get("ok") is not True:
+                      operations[phase] = "blocked"
+                      result["reason"] = "site_check_requires_preparation_or_correction"
+                      return result
+                  operations[phase] = "checked"
+                  result["state"] = "failed"
+                  for phase in ("build_site", "html_audit"):
+                      if phase == "build_site":
+                          response = api.build_site(project, Path("/opt/unaltraweb"),
+                                                    site_profile=profile, release_selector="latest")
+                      else:
+                          response = api.html_audit(project)
+                      if response.get("ok") is not True:
+                          operations[phase] = "failed"
+                          result["reason"] = phase + "_failed"
+                          return result
+                      operations[phase] = "checked"
+                  result.update(state="checked", reason="completed_within_declared_scope")
+              except Exception:
+                  operations[phase] = "blocked" if result["state"] == "blocked" else "failed"
+                  result["reason"] = phase + "_error_no_retry"
+              return result
+
+          if __name__ == "__main__":
+              from unaltraweb_mcp import site_tools
+              from unaltraweb_mcp.input_preparation import prepare
+              print(json.dumps(check_build(Path("/workspace"), sys.argv[1], site_tools, prepare)))
+          '''
+
+          def command(args, timeout=30):
+              completed = subprocess.run(args, capture_output=True, timeout=timeout, check=False)
+              if len(completed.stdout) > 4 * 1024 * 1024 or len(completed.stderr) > 1024 * 1024:
+                  raise ValueError("Control response exceeded its bound")
+              if completed.returncode:
+                  raise ValueError("Native operation failed; no retry or fallback")
+              return completed.stdout
+
+          def stage_source(workspace, stage, source_sha):
+              git = ["git", "-C", str(workspace)]
+              if command(git + ["rev-parse", "HEAD"]).decode().strip() != source_sha:
+                  raise ValueError("Checked-out source differs from the caller SHA")
+              tree = command(git + ["rev-parse", "HEAD^{tree}"]).decode().strip()
+              records = command(git + ["ls-tree", "-rlz", "--full-tree", "HEAD"]).split(b"\0")
+              if not re.fullmatch(r"[0-9a-f]{40}", tree):
+                  raise ValueError("Invalid source tree identity")
+              inventory, total = {}, 0
+              for record in filter(None, records):
+                  metadata, raw_path = record.split(b"\t", 1)
+                  mode, kind, oid, size = metadata.decode().split()
+                  path = raw_path.decode()
+                  if (mode not in {"100644", "100755"} or kind != "blob"
+                          or any(part in {"", ".", "..", ".git"} for part in path.split("/"))
+                          or PurePosixPath(path).is_absolute()
+                          or path.split("/")[0] in {"_site", "tmp", ".cache", ".bundle", ".jekyll-cache",
+                                                   "vendor", "node_modules"}):
+                      raise ValueError("Only confined regular Git source blobs are supported")
+                  total += int(size)
+                  if int(size) > 4 * 1024 * 1024 or total > 256 * 1024 * 1024 or len(inventory) >= 4096:
+                      raise ValueError("Source exceeds the bounded W2a profile")
+                  data = command(git + ["cat-file", "blob", oid])
+                  if len(data) != int(size) or hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest() != oid:
+                      raise ValueError("Source blob identity differs")
+                  target = stage / path
+                  target.parent.mkdir(parents=True, exist_ok=True)
+                  with target.open("xb") as stream:
+                      stream.write(data)
+                  inventory[path] = hashlib.sha256(data).hexdigest()
+              return tree, inventory
+
+          def site_fingerprint(stage, inventory):
+              def regular(path):
+                  return (path.is_file() and path.stat().st_nlink == 1
+                          and not any(parent.is_symlink() for parent in (path, *path.parents) if parent != stage.parent))
+              if (stage / "_site").is_symlink():
+                  raise ValueError("Unsupported generated site root")
+              if any(not regular(stage / path)
+                     or hashlib.sha256((stage / path).read_bytes()).hexdigest() != digest
+                     for path, digest in inventory.items()):
+                  raise ValueError("Build changed an authoritative source file")
+              files, total = [], 0
+              for path in sorted((stage / "_site").rglob("*")):
+                  if path.is_symlink() or not (path.is_file() or path.is_dir()):
+                      raise ValueError("Unsupported generated site path")
+                  if path.is_file():
+                      size = path.stat().st_size
+                      total += size
+                      if (not regular(path) or size > 16 * 1024 * 1024
+                              or total > 256 * 1024 * 1024 or len(files) >= 4096):
+                          raise ValueError("Site exceeds the bounded W2a profile")
+                      files.append([path.relative_to(stage / "_site").as_posix(),
+                                    hashlib.sha256(path.read_bytes()).hexdigest()])
+              if not files:
+                  raise ValueError("No generated site was observed")
+              return hashlib.sha256(json.dumps(files, separators=(",", ":")).encode()).hexdigest()
+
+          def execute(workspace, temporary, env):
+              report = {"state": "blocked", "reason": "prepared_runtime_required", "site_sha256": "",
+                        "source_sha": env["SOURCE_SHA"], "site_profile": env["SITE_PROFILE"],
+                        "provider_sha": env["PROVIDER_SHA"], "runtime_image": env["SITE_BUILD_IMAGE"],
+                        "cleanup": "not_run",
+                        "operations": {name: "not_run" for name in ("inputs", "site_check", "build_site", "html_audit")}}
+              try:
+                  # Pre-provisioning this exact image is a separate explicit operation.
+                  # A fresh hosted runner is BLOCKED, never silently pulled/installed.
+                  image = json.loads(command(["docker", "image", "inspect", env["SITE_BUILD_IMAGE"]]))[0]
+                  if (env["SITE_BUILD_IMAGE"] not in image.get("RepoDigests", [])
+                          or image.get("Config", {}).get("Labels", {}).get("org.opencontainers.image.revision") != env["RUNTIME_SOURCE"]
+                          or not re.fullmatch(r"sha256:[0-9a-f]{64}", image.get("Id", ""))):
+                      raise ValueError("Prepared runtime identity is not the declared immutable selection")
+                  report["runtime_id"] = image["Id"]
+                  report["reason"] = "source_not_prepared_or_unsupported"
+                  stage = Path(tempfile.mkdtemp(prefix="unaltraweb-check-build-", dir=temporary))
+                  if "," in str(stage) or "\n" in str(stage):
+                      raise ValueError("Unsupported runner temporary path")
+                  tree, inventory = stage_source(workspace, stage, env["SOURCE_SHA"])
+                  report["source_tree"] = tree
+                  epoch = command(["git", "-C", str(workspace), "show", "--no-patch",
+                                   "--format=%ct", env["SOURCE_SHA"]]).decode().strip()
+                  if not epoch.isdigit():
+                      raise ValueError("Invalid source timestamp")
+                  report["reason"] = "runtime_launch_blocked_or_uncertain"
+                  container = command([
+                      "docker", "create", "--pull", "never", "--init", "--network", "none", "--read-only",
+                      "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--cpus", "2", "--memory", "4g",
+                      "--pids-limit", "256", "--user", f"{os.getuid()}:{os.getgid()}",
+                      "--label", "io.context.mcp-factory=unaltraweb",
+                      "--label", "io.context.mcp-role=site-check-build",
+                      "--name", "unaltraweb-check-build-" + uuid.uuid4().hex,
+                      "--tmpfs", "/tmp:rw,nosuid,nodev,size=268435456",
+                      "--mount", f"type=bind,src={stage},dst=/workspace", "--workdir", "/workspace",
+                      "--env", "HOME=/tmp", "--env", "UNALTRAWEB_MCP_RUNTIME=1",
+                      "--env", "JEKYLL_ENV=production", "--env", "TZ=UTC",
+                      "--env", "SOURCE_DATE_EPOCH=" + epoch, "--entrypoint", "python3",
+                      env["SITE_BUILD_IMAGE"], "-I", "-B", "-c", CONTAINER_PROGRAM, env["SITE_PROFILE"],
+                  ]).decode().strip()
+                  if not re.fullmatch(r"[0-9a-f]{64}", container):
+                      raise ValueError("Container creation identity is uncertain; no retry")
+                  report["state"] = "failed"
+                  try:
+                      result = json.loads(command(["docker", "start", "--attach", container], timeout=600))
+                  finally:
+                      # Only this invocation's exact create-returned ID, including after timeout.
+                      report["cleanup"] = "failed"
+                      command(["docker", "rm", "--force", container])
+                      report["cleanup"] = "checked"
+                  states = result.get("operations")
+                  if (result.get("state") not in {"checked", "blocked", "failed"}
+                          or not isinstance(states, dict) or set(states) != set(report["operations"])
+                          or not isinstance(result.get("reason"), str)
+                          or not re.fullmatch(r"[a-z_]+", result["reason"])
+                          or any(state not in {"checked", "blocked", "failed", "not_run"} for state in states.values())
+                          or (result["state"] == "checked" and set(states.values()) != {"checked"})):
+                      raise ValueError("Incomplete native check/build result")
+                  report.update(state=result["state"], operations=states, reason=result["reason"])
+                  if report["state"] == "checked":
+                      report["site_sha256"] = site_fingerprint(stage, inventory)
+              except Exception:
+                  if report["state"] != "blocked":
+                      report.update(state="failed", reason="native_or_output_error_no_retry", site_sha256="")
+              return report
+
+          if __name__ == "__main__":
+              report = execute(Path(os.environ["GITHUB_WORKSPACE"]), Path(os.environ["RUNNER_TEMP"]), os.environ)
+              with (Path(os.environ["RUNNER_TEMP"]) / "unaltraweb-check-build.json").open("x") as stream:
+                  json.dump(report, stream, sort_keys=True)
+              raise SystemExit(0 if report["state"] == "checked" else 1)
+          PY
+
+      - name: Report exact scope even when blocked
+        id: report
+        if: always()
+        shell: bash
+        env:
+          REQUEST_OUTCOME: ${{ steps.request.outcome }}
+          CHECKOUT_OUTCOME: ${{ steps.checkout.outcome }}
+          EXECUTE_OUTCOME: ${{ steps.execute.outcome }}
+        run: |
+          python3 -I -B - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          def final_report(report, outcomes):
+              if report is None:
+                  return {"state": "failed" if "failure" in outcomes else "not_run", "site_sha256": ""}
+              if (report.get("state") not in {"checked", "failed", "blocked", "not_run"}
+                      or (report.get("state") == "checked"
+                          and (outcomes != ["success", "success", "success"]
+                               or report.get("cleanup") != "checked"
+                               or set(report.get("operations", {})) != {"inputs", "site_check", "build_site", "html_audit"}
+                               or set(report.get("operations", {}).values()) != {"checked"}
+                               or len(report.get("site_sha256", "")) != 64
+                               or any(char not in "0123456789abcdef" for char in report["site_sha256"])))):
+                  return {"state": "failed", "site_sha256": ""}
+              return report
+
+          if __name__ == "__main__":
+              path = Path(os.environ["RUNNER_TEMP"]) / "unaltraweb-check-build.json"
+              report = json.loads(path.read_text()) if path.is_file() else None
+              report = final_report(report, [os.environ[name] for name in
+                                    ("REQUEST_OUTCOME", "CHECKOUT_OUTCOME", "EXECUTE_OUTCOME")])
+              with open(os.environ["GITHUB_OUTPUT"], "a") as stream:
+                  stream.write("state=" + report["state"] + "\nsite_sha256=" + report["site_sha256"] + "\n")
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as stream:
+                  stream.write("## Prepared site check/build — no publication or preview delivery\n\n```json\n"
+                               + json.dumps(report, sort_keys=True, indent=2) + "\n```\n")
+                  stream.write("W3 citation/network compatibility is not certified. No author approval, "
+                               "downloadable preview, Pages or stable release is granted.\n")
+          PY

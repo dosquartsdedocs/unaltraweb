@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 import shutil
 import subprocess
@@ -7,13 +9,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from scripts.validate_workflows import JOB_ENV_RUNNER_CONTEXT, load_workflow, validate_workflows
+from scripts.validate_workflows import JOB_ENV_RUNNER_CONTEXT, load_workflow, site_check_build_errors, validate_workflows
 
 
 class WorkflowTests(unittest.TestCase):
@@ -791,6 +793,333 @@ class WorkflowTests(unittest.TestCase):
                     0,
                     f"{job_name}/{step.get('name')}: {completed.stderr}",
                 )
+
+
+class SiteCheckBuildTests(unittest.TestCase):
+    def workflow(self) -> dict:
+        return load_workflow(ROOT / ".github/workflows/site-check-build.yml")
+
+    def program(self, name: str) -> dict:
+        step = next(step for step in self.workflow()["jobs"]["check-build"]["steps"] if step["name"] == name)
+        lines = step["run"].splitlines()
+        self.assertEqual(lines[0], "python3 -I -B - <<'PY'")
+        self.assertEqual(lines[-1], "PY")
+        namespace = {"__name__": "host_control_test"}
+        # Definitions only: __main__ never runs; no container or site application.
+        exec(compile("\n".join(lines[1:-1]), name, "exec"), namespace)
+        return namespace
+
+    def request(self, profile: str = "unaltreselfie") -> dict:
+        env = dict(self.workflow()["jobs"]["check-build"]["env"])
+        env.update(SOURCE_SHA="a" * 40, CALLER_SHA="a" * 40, CALLER_EVENT="workflow_dispatch",
+                   CALLER_REF="refs/heads/content/146-batch", SITE_PROFILE=profile,
+                   PROVIDER_REPOSITORY="dosquartsdedocs/unaltraweb", PROVIDER_SHA="b" * 40,
+                   PROVIDER_PATH=".github/workflows/site-check-build.yml",
+                   PROVIDER_REF="dosquartsdedocs/unaltraweb/.github/workflows/site-check-build.yml@" + "b" * 40)
+        return env
+
+    def native_api(self, project: Path, profile: str) -> tuple[Mock, Mock]:
+        (project / "Makefile").write_bytes(b"package-owned Makefile\n")
+        (project / ".unaltraweb").mkdir()
+        (project / ".unaltraweb/input-preparation.json").write_text('{"schema_version":1,"inputs":[]}\n')
+        api = Mock()
+        api.site_config.return_value = {"unaltraweb": {"site_profile": profile}}
+        api.site_profile.return_value = profile
+        api._managed_scaffold_payloads.return_value = {Path("Makefile"): b"package-owned Makefile\n"}
+        for name in ("site_check", "build_site", "html_audit"):
+            getattr(api, name).return_value = {"ok": True}
+        return api, Mock()
+
+    def container_program(self) -> dict:
+        outer = self.program("Check and build prepared source without publication")
+        namespace = {"__name__": "host_control_test"}
+        exec(compile(outer["CONTAINER_PROGRAM"], "native-site-control", "exec"), namespace)
+        return namespace
+
+    def test_check_build_workflow_exists_without_a_publisher(self) -> None:
+        path = ROOT / ".github/workflows/site-check-build.yml"
+        self.assertTrue(path.is_file(), "The reusable check/build-only boundary is missing")
+        workflow = load_workflow(path)
+        self.assertEqual(set(workflow["on"]), {"workflow_call"})
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        self.assertEqual(set(workflow["jobs"]), {"check-build"})
+
+    def test_manual_exact_source_and_provider_for_each_profile(self) -> None:
+        validate = self.program("Validate explicit manual caller")["validate_request"]
+        for profile in ("unaltreselfie", "unaltreprojecte", "unaltredocs", "unaltremanual"):
+            with self.subTest(profile=profile):
+                validate(self.request(profile))
+        for key, value in [
+            ("CALLER_EVENT", "push"), ("CALLER_EVENT", "pull_request"), ("CALLER_EVENT", "schedule"),
+            ("CALLER_REF", "refs/tags/v0.9.0"), ("SOURCE_SHA", "main"), ("SOURCE_SHA", "0" * 40),
+            ("SOURCE_SHA", "A" * 40), ("CALLER_SHA", "c" * 40), ("SITE_PROFILE", "all"),
+            ("SITE_PROFILE", "unaltremanual; touch injected"), ("PROVIDER_REPOSITORY", "other/provider"),
+            ("PROVIDER_SHA", "main"), ("PROVIDER_SHA", "0" * 40),
+            ("PROVIDER_REF", "dosquartsdedocs/unaltraweb/.github/workflows/site-check-build.yml@main"),
+            ("PROVIDER_PATH", ".github/workflows/site-deploy.yml"),
+        ]:
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                validate({**self.request(), key: value})
+
+    def test_original_operations_are_called_for_four_profiles_without_render_or_updates(self) -> None:
+        check_build = self.container_program()["check_build"]
+        for profile in ("unaltreselfie", "unaltreprojecte", "unaltredocs", "unaltremanual"):
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory() as raw:
+                project = Path(raw)
+                api, prepare = self.native_api(project, profile)
+                result = check_build(project, profile, api, prepare)
+                self.assertEqual(result["state"], "checked")
+                self.assertEqual(set(result["operations"].values()), {"checked"})
+                prepare.assert_called_once_with(
+                    project, ".unaltraweb/input-preparation.json",
+                    hashlib.sha256((project / ".unaltraweb/input-preparation.json").read_bytes()).hexdigest(),
+                    check_only=True,
+                )
+                api.site_check.assert_called_once_with(project, Path("/opt/unaltraweb"))
+                api.build_site.assert_called_once_with(project, Path("/opt/unaltraweb"),
+                                                      site_profile=profile, release_selector="latest")
+                api.html_audit.assert_called_once_with(project)
+                self.assertEqual([call[0] for call in api.mock_calls],
+                                 ["site_config", "site_profile", "_managed_scaffold_payloads",
+                                  "site_check", "build_site", "html_audit"])
+
+    def test_absent_inputs_stale_results_and_custom_controls_block_before_build(self) -> None:
+        check_build = self.container_program()["check_build"]
+        for case in ("missing_inputs", "stale_results", "make_override", "GNUmakefile", "makefile",
+                     "plugins", "plugin_config", "plugin_directory", "profile", "pdf"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as raw:
+                project = Path(raw)
+                api, prepare = self.native_api(project, "unaltremanual")
+                if case == "missing_inputs":
+                    prepare.side_effect = FileNotFoundError("prepared data is absent")
+                elif case == "stale_results":
+                    api.site_check.return_value = {"ok": False, "computations": {"state": "stale"}}
+                elif case == "make_override":
+                    (project / "Makefile").write_text("build-native:\n\tmalicious-command\n")
+                elif case == "plugins":
+                    (project / "_plugins").mkdir()
+                elif case in {"GNUmakefile", "makefile"}:
+                    (project / case).write_text("build-native:\n\tmalicious-command\n")
+                elif case == "plugin_config":
+                    api.site_config.return_value["plugins"] = ["caller-supplied-plugin"]
+                elif case == "plugin_directory":
+                    api.site_config.return_value["plugins_dir"] = "caller-code"
+                elif case == "profile":
+                    api.site_profile.return_value = "unaltreselfie"
+                elif case == "pdf":
+                    api.site_config.return_value["unaltraweb"]["manual"] = {"pdf": {"enabled": True}}
+                result = check_build(project, "unaltremanual", api, prepare)
+                self.assertEqual(result["state"], "blocked")
+                self.assertEqual(result["operations"]["build_site"], "not_run")
+                api.build_site.assert_not_called()
+                api.html_audit.assert_not_called()
+
+    def test_failed_native_build_or_html_audit_is_not_checked(self) -> None:
+        check_build = self.container_program()["check_build"]
+        for name in ("build_site", "html_audit"):
+            with self.subTest(operation=name), tempfile.TemporaryDirectory() as raw:
+                project = Path(raw)
+                api, prepare = self.native_api(project, "unaltredocs")
+                getattr(api, name).return_value = {"ok": False}
+                result = check_build(project, "unaltredocs", api, prepare)
+                self.assertEqual(result["state"], "failed")
+                self.assertEqual(result["operations"][name], "failed")
+                if name == "build_site":
+                    api.html_audit.assert_not_called()
+
+    def test_missing_runtime_blocks_without_pull_install_or_start(self) -> None:
+        namespace = self.program("Check and build prepared source without publication")
+        native = Mock(side_effect=ValueError("image absent"))
+        namespace["command"] = native
+        result = namespace["execute"](Path("/checkout"), Path("/runner-temp"), self.request())
+        self.assertEqual(result["state"], "blocked")
+        self.assertEqual(set(result["operations"].values()), {"not_run"})
+        native.assert_called_once_with(["docker", "image", "inspect", self.request()["SITE_BUILD_IMAGE"]])
+
+    def test_wrong_runtime_digest_producer_or_image_id_blocks_before_creation(self) -> None:
+        for case in ("digest", "producer", "id"):
+            with self.subTest(case=case):
+                namespace = self.program("Check and build prepared source without publication")
+                env = self.request()
+                image = {"RepoDigests": [env["SITE_BUILD_IMAGE"]], "Id": "sha256:" + "f" * 64,
+                         "Config": {"Labels": {"org.opencontainers.image.revision": env["RUNTIME_SOURCE"]}}}
+                if case == "digest":
+                    image["RepoDigests"] = ["ghcr.io/unreviewed/runtime@sha256:" + "f" * 64]
+                elif case == "producer":
+                    image["Config"]["Labels"]["org.opencontainers.image.revision"] = "a" * 40
+                else:
+                    image["Id"] = "not-an-image-id"
+                namespace["command"] = Mock(return_value=json.dumps([image]).encode())
+                result = namespace["execute"](Path("/checkout"), Path("/runner-temp"), env)
+                self.assertEqual(result["state"], "blocked")
+                self.assertEqual(namespace["command"].call_count, 1)
+
+    def execute_fixture(self, root: Path, *, timeout: bool = False, corrupt: bool = False,
+                        cleanup_failure: bool = False) -> tuple[dict, list]:
+        namespace = self.program("Check and build prepared source without publication")
+        env = self.request()
+        calls = []
+        namespace["stage_source"] = Mock(return_value=("d" * 40, {}))
+        namespace["site_fingerprint"] = Mock(return_value="e" * 64)
+
+        def native(args, timeout=30):
+            calls.append(args)
+            if args[:3] == ["docker", "image", "inspect"]:
+                return json.dumps([{"RepoDigests": [env["SITE_BUILD_IMAGE"]], "Id": "sha256:" + "f" * 64,
+                                    "Config": {"Labels": {"org.opencontainers.image.revision": env["RUNTIME_SOURCE"]}}}]).encode()
+            if args[0] == "git":
+                return b"1795625749\n"
+            if args[:2] == ["docker", "create"]:
+                return ("c" * 64).encode()
+            if args[:2] == ["docker", "start"]:
+                if timeout_case:
+                    raise subprocess.TimeoutExpired(args, timeout)
+                operations = {name: "checked" for name in ("inputs", "site_check", "build_site", "html_audit")}
+                if corrupt:
+                    operations.pop("html_audit")
+                return json.dumps({"state": "checked", "operations": operations, "reason": "completed"}).encode()
+            if args == ["docker", "rm", "--force", "c" * 64]:
+                if cleanup_failure:
+                    raise ValueError("cleanup failed; no retry")
+                return b""
+            self.fail(f"Unreviewed native command: {args}")
+
+        timeout_case = timeout
+        namespace["command"] = native
+        # No native process is launched: every Docker/Git boundary above is a test double.
+        return namespace["execute"](root, root, env), calls
+
+    def test_bounded_isolated_native_recipe_and_exact_owned_cleanup(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            result, calls = self.execute_fixture(Path(raw))
+        self.assertEqual(result["state"], "checked")
+        self.assertEqual(result["site_sha256"], "e" * 64)
+        create = next(args for args in calls if args[:2] == ["docker", "create"])
+        for flag, value in [("--pull", "never"), ("--network", "none"), ("--cpus", "2"),
+                            ("--memory", "4g"), ("--pids-limit", "256")]:
+            self.assertEqual(create[create.index(flag) + 1], value)
+        self.assertIn("--read-only", create)
+        self.assertIn("no-new-privileges", create)
+        self.assertFalse(any("docker.sock" in arg or "GITHUB_TOKEN" in arg or "GH_TOKEN" in arg for arg in create))
+        self.assertEqual(calls[-1], ["docker", "rm", "--force", "c" * 64])
+        self.assertEqual(result["cleanup"], "checked")
+        self.assertNotIn("pull", [args[1] for args in calls if args[0] == "docker"])
+
+    def test_native_timeout_corrupt_result_and_cleanup_failure_never_retry_or_pass(self) -> None:
+        for case in ("timeout", "corrupt", "cleanup_failure"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as raw:
+                result, calls = self.execute_fixture(Path(raw), **{case: True})
+                self.assertEqual(result["state"], "failed")
+                self.assertEqual(result["site_sha256"], "")
+                self.assertEqual(sum(args[:2] == ["docker", "create"] for args in calls), 1)
+                self.assertEqual(sum(args[:2] == ["docker", "start"] for args in calls), 1)
+                self.assertEqual(sum(args[:2] == ["docker", "rm"] for args in calls), 1)
+                self.assertEqual(result["cleanup"], "failed" if case == "cleanup_failure" else "checked")
+
+    def test_git_staging_rejects_mismatched_sha_links_traversal_and_unprepared_outputs(self) -> None:
+        namespace = self.program("Check and build prepared source without publication")
+        data = b"content\n"
+        oid = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+        for mode, name, size in [("100644", "_pages/en/index.md", len(data)),
+                                 ("120000", "link", len(data)), ("160000", "submodule", len(data)),
+                                 ("100644", "../escape", len(data)), ("100644", "/absolute", len(data)),
+                                 ("100644", ".git/config", len(data)), ("100644", "_site/index.html", len(data)),
+                                 ("100644", "huge", 4 * 1024 * 1024 + 1)]:
+            with self.subTest(mode=mode, path=name), tempfile.TemporaryDirectory() as raw:
+                responses = [b"a" * 40 + b"\n", b"b" * 40 + b"\n",
+                             f"{mode} blob {oid} {size}\t{name}\0".encode(), data]
+                namespace["command"] = Mock(side_effect=responses)
+                if name == "_pages/en/index.md":
+                    tree, inventory = namespace["stage_source"](Path("/selected-checkout"), Path(raw), "a" * 40)
+                    self.assertEqual(tree, "b" * 40)
+                    self.assertEqual(inventory, {name: hashlib.sha256(data).hexdigest()})
+                    self.assertEqual((Path(raw) / name).read_bytes(), data)
+                else:
+                    with self.assertRaises(ValueError):
+                        namespace["stage_source"](Path("/selected-checkout"), Path(raw), "a" * 40)
+        namespace["command"] = Mock(return_value=b"c" * 40)
+        with self.assertRaisesRegex(ValueError, "caller SHA"):
+            namespace["stage_source"](Path("/selected-checkout"), Path("/unused"), "a" * 40)
+        self.assertEqual(namespace["command"].call_count, 1)
+
+    def test_site_fingerprint_rejects_changed_sources_empty_site_and_links(self) -> None:
+        fingerprint = self.program("Check and build prepared source without publication")["site_fingerprint"]
+        with tempfile.TemporaryDirectory() as raw:
+            stage = Path(raw)
+            (stage / "source.md").write_bytes(b"source")
+            inventory = {"source.md": hashlib.sha256(b"source").hexdigest()}
+            with self.assertRaisesRegex(ValueError, "No generated site"):
+                fingerprint(stage, inventory)
+            (stage / "_site").mkdir()
+            (stage / "_site/index.html").write_text("<html>checked</html>")
+            self.assertEqual(len(fingerprint(stage, inventory)), 64)
+            (stage / "source.md").write_text("changed")
+            with self.assertRaisesRegex(ValueError, "authoritative source"):
+                fingerprint(stage, inventory)
+            (stage / "source.md").write_bytes(b"source")
+            (stage / "_site/escape").symlink_to("/etc/passwd")
+            with self.assertRaises(ValueError):
+                fingerprint(stage, inventory)
+
+    def test_final_summary_never_turns_not_run_failure_or_incomplete_evidence_into_checked(self) -> None:
+        final = self.program("Report exact scope even when blocked")["final_report"]
+        self.assertEqual(final(None, ["skipped"] * 3)["state"], "not_run")
+        self.assertEqual(final(None, ["success", "failure", "skipped"])["state"], "failed")
+        blocked = {"state": "blocked", "site_sha256": ""}
+        self.assertEqual(final(blocked, ["success", "success", "failure"]), blocked)
+        checked = {"state": "checked", "site_sha256": "a" * 64, "cleanup": "checked",
+                   "operations": {name: "checked" for name in ("inputs", "site_check", "build_site", "html_audit")}}
+        self.assertEqual(final(checked, ["success"] * 3), checked)
+        for report, outcomes in [(checked, ["success", "success", "failure"]),
+                                 ({**checked, "operations": {}}, ["success"] * 3),
+                                 ({**checked, "cleanup": "failed"}, ["success"] * 3),
+                                 ({**checked, "site_sha256": ""}, ["success"] * 3),
+                                 ({**checked, "site_sha256": "x" * 64}, ["success"] * 3)]:
+            self.assertEqual(final(report, outcomes)["state"], "failed")
+
+    def test_closed_policy_rejects_extra_authority_commands_inputs_and_control_bypasses(self) -> None:
+        workflow = self.workflow()
+        self.assertEqual(site_check_build_errors(workflow), [])
+        mutations = [
+            lambda w: w["on"].update(push={}),
+            lambda w: w["on"]["workflow_call"].update(secrets={"token": {"required": True}}),
+            lambda w: w["on"]["workflow_call"]["inputs"].update(build_command={"required": True, "type": "string"}),
+            lambda w: w.update(permissions={"contents": "write"}),
+            lambda w: w["jobs"]["check-build"].update(permissions={"contents": "read", "id-token": "write"}),
+            lambda w: w["jobs"].update(publish={"permissions": {"pages": "write"}}),
+            lambda w: w["jobs"]["check-build"].update(environment="github-pages"),
+            lambda w: w["jobs"]["check-build"].update(secrets="inherit"),
+            lambda w: w["jobs"]["check-build"].update(**{"continue-on-error": True}),
+            lambda w: w["jobs"]["check-build"].update(**{"timeout-minutes": 0}),
+            lambda w: w["concurrency"].update(**{"cancel-in-progress": True}),
+            lambda w: w["jobs"]["check-build"]["steps"][1]["with"].update(**{"persist-credentials": True}),
+            lambda w: w["jobs"]["check-build"]["steps"][0].update(**{"if": False}),
+            lambda w: w["jobs"]["check-build"]["steps"].append({"run": "docker pull caller-selected-image"}),
+            lambda w: w["jobs"]["check-build"]["env"].update(SITE_BUILD_IMAGE="ghcr.io/dosquartsdedocs/unaltraweb-mcp:latest"),
+            lambda w: w["jobs"]["check-build"]["steps"][2].update(
+                run=w["jobs"]["check-build"]["steps"][2]["run"].replace('"--network", "none"', '"--network", "bridge"')),
+            lambda w: w["jobs"]["check-build"]["steps"][2].update(
+                run=w["jobs"]["check-build"]["steps"][2]["run"].replace("check_only=True", "allow_fetch=True")),
+        ]
+        for index, mutate in enumerate(mutations):
+            with self.subTest(mutation=index):
+                changed = copy.deepcopy(workflow)
+                mutate(changed)
+                self.assertTrue(site_check_build_errors(changed))
+        for key in ("inputs", "outputs"):
+            malformed = copy.deepcopy(workflow)
+            malformed["on"]["workflow_call"][key] = []
+            self.assertTrue(site_check_build_errors(malformed))
+        self.assertTrue(site_check_build_errors(None))
+
+    def test_check_build_control_shell_and_python_syntax_without_apps(self) -> None:
+        for step in self.workflow()["jobs"]["check-build"]["steps"]:
+            if "run" not in step:
+                continue
+            completed = subprocess.run(["bash", "-n"], input=step["run"], capture_output=True, text=True, check=False)
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            self.program(step["name"])
+        self.container_program()
 
 
 if __name__ == "__main__":

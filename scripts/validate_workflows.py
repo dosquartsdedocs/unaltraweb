@@ -55,6 +55,8 @@ PACKAGE_PUBLISH_VERIFY_POLICY_SHA256 = "e8d99c35040770a2b00d3c62497da637739e7943
 # Canonical JSON of the complete provider-owned PDF digest/producer gate.
 # Extending its reviewed release records also requires published-worker tests.
 DEPLOY_PDF_PROVENANCE_POLICY_SHA256 = "da18b92db4069655e9979308dd90279ea8bfce4b77e47158efd5ac4421e06417"
+# Complete non-publishing job, including its bounded native control programs.
+CHECK_BUILD_JOB_POLICY_SHA256 = "f80e8ce8e087033fa0c7243bceb5b10d34b8fc2512569c19133d65944b95e289"
 IMAGE_WORKFLOWS = {
     "compute-images.yml",
     "docker-image.yml",
@@ -68,6 +70,7 @@ FULLY_PINNED_WORKFLOWS = IMAGE_WORKFLOWS | {
     "package-publish.yml",
     "site-deploy.yml",
     "site-release.yml",
+    "site-check-build.yml",
 }
 
 
@@ -210,6 +213,56 @@ def _executes_candidate(step: dict[str, Any]) -> bool:
     return any(re.search(rf"(?<![\w-]){re.escape(target)}(?![\w-])", run) for target in CANDIDATE_EXECUTION_TARGETS)
 
 
+def site_check_build_errors(workflow: dict[str, Any] | None) -> list[str]:
+    prefix = "site-check-build.yml: "
+    errors: list[str] = []
+    if not isinstance(workflow, dict):
+        return [prefix + "missing reusable check/build-only workflow"]
+    if set(workflow) != {"name", "on", "permissions", "concurrency", "jobs"}:
+        errors.append(prefix + "unexpected workflow authority or structure")
+    events = workflow.get("on", {})
+    if not isinstance(events, dict) or not isinstance(events.get("workflow_call", {}), dict):
+        return errors + [prefix + "workflow_call must be a mapping"]
+    call = events.get("workflow_call", {})
+    if set(events) != {"workflow_call"} or set(call) != {"inputs", "outputs"}:
+        errors.append(prefix + "must be workflow_call-only without declared secrets")
+    inputs = call.get("inputs", {})
+    outputs = call.get("outputs", {})
+    jobs = workflow.get("jobs", {})
+    if (not all(isinstance(value, dict) for value in (inputs, outputs, jobs))
+            or not all(isinstance(value, dict) for value in outputs.values())
+            or not isinstance(jobs.get("check-build", {}), dict)):
+        return errors + [prefix + "inputs, outputs and job must be bounded mappings"]
+    if set(inputs) != {"source_sha", "site_profile"} or any(
+        not isinstance(value, dict) or value.get("required") is not True
+        or value.get("type") != "string" or set(value) != {"description", "required", "type"}
+        for value in inputs.values()
+    ):
+        errors.append(prefix + "only required source_sha/site_profile data inputs are allowed")
+    if set(outputs) != {"state", "site_sha256"} or any(
+        outputs[name].get("value") != "${{ jobs.check-build.outputs." + name + " }}"
+        for name in outputs
+    ):
+        errors.append(prefix + "result outputs differ from the non-publishing contract")
+    if workflow.get("permissions") != {"contents": "read"}:
+        errors.append(prefix + "must grant only contents: read")
+    if workflow.get("concurrency") != {
+        "group": "site-check-build-${{ github.repository }}-${{ github.ref }}", "cancel-in-progress": False,
+    }:
+        errors.append(prefix + "must serialize bounded manual requests without cancelling another owner")
+    if set(jobs) != {"check-build"}:
+        errors.append(prefix + "only the non-publishing check-build job is allowed")
+    job = jobs.get("check-build", {})
+    if job.get("permissions") != {"contents": "read"}:
+        errors.append(prefix + "job must grant only contents: read")
+    if job.get("runs-on") != "ubuntu-24.04" or job.get("timeout-minutes") != 15:
+        errors.append(prefix + "runner and time budget differ from the reviewed profile")
+    digest = hashlib.sha256(json.dumps(job, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    if digest != CHECK_BUILD_JOB_POLICY_SHA256:
+        errors.append(prefix + "job/control program differs from the exact reviewed non-publisher boundary")
+    return errors
+
+
 def validate_workflows(root: Path = WORKFLOW_ROOT) -> list[str]:
     errors: list[str] = []
     try:
@@ -230,6 +283,7 @@ def validate_workflows(root: Path = WORKFLOW_ROOT) -> list[str]:
         except Exception as exc:
             errors.append(f"{path.name}: invalid YAML: {exc}")
 
+    errors.extend(site_check_build_errors(workflows.get("site-check-build.yml")))
     for name, workflow in workflows.items():
         for job_name, job in workflow.get("jobs", {}).items():
             if not isinstance(job, dict) or not isinstance(job.get("env", {}), dict):
