@@ -41,15 +41,16 @@ jobs:
       CALLER_SHA: ${{ github.sha }}
       CALLER_EVENT: ${{ github.event_name }}
       CALLER_REF: ${{ github.ref }}
-      PROVIDER_REPOSITORY: ${{ job.workflow_repository }}
-      PROVIDER_SHA: ${{ job.workflow_sha }}
-      PROVIDER_REF: ${{ job.workflow_ref }}
-      PROVIDER_PATH: ${{ job.workflow_file_path }}
       SITE_BUILD_IMAGE: ghcr.io/dosquartsdedocs/unaltraweb-mcp@sha256:29b1559b4e91b98247baf227039dc553da504e9df1972299bcbb20a2ed5b029c
       RUNTIME_SOURCE: 0466b782507dcf3537e25926bbdee59aabdb253e
     steps:
       - name: Validate explicit manual caller
         id: request
+        env:
+          PROVIDER_REPOSITORY: ${{ job.workflow_repository }}
+          PROVIDER_SHA: ${{ job.workflow_sha }}
+          PROVIDER_REF: ${{ job.workflow_ref }}
+          PROVIDER_PATH: ${{ job.workflow_file_path }}
         shell: bash
         run: |
           python3 -I -B - <<'PY'
@@ -90,6 +91,8 @@ jobs:
 
       - name: Check and build prepared source without publication
         id: execute
+        env:
+          PROVIDER_SHA: ${{ job.workflow_sha }}
         shell: bash
         run: |
           python3 -I -B - <<'PY'
@@ -98,6 +101,7 @@ jobs:
           import os
           from pathlib import Path, PurePosixPath
           import re
+          import stat
           import subprocess
           import tempfile
           import uuid
@@ -200,7 +204,9 @@ jobs:
                   target.parent.mkdir(parents=True, exist_ok=True)
                   with target.open("xb") as stream:
                       stream.write(data)
-                  inventory[path] = hashlib.sha256(data).hexdigest()
+                  expected_mode = "0755" if mode == "100755" else "0644"
+                  target.chmod(int(expected_mode, 8))
+                  inventory[path] = {"sha256": hashlib.sha256(data).hexdigest(), "mode": expected_mode}
               return tree, inventory
 
           def site_fingerprint(stage, inventory):
@@ -210,8 +216,9 @@ jobs:
               if (stage / "_site").is_symlink():
                   raise ValueError("Unsupported generated site root")
               if any(not regular(stage / path)
-                     or hashlib.sha256((stage / path).read_bytes()).hexdigest() != digest
-                     for path, digest in inventory.items()):
+                     or hashlib.sha256((stage / path).read_bytes()).hexdigest() != record["sha256"]
+                     or format(stat.S_IMODE((stage / path).stat().st_mode), "04o") != record["mode"]
+                     for path, record in inventory.items()):
                   raise ValueError("Build changed an authoritative source file")
               files, total = [], 0
               for path in sorted((stage / "_site").rglob("*")):
@@ -224,7 +231,8 @@ jobs:
                               or total > 256 * 1024 * 1024 or len(files) >= 4096):
                           raise ValueError("Site exceeds the bounded W2a profile")
                       files.append([path.relative_to(stage / "_site").as_posix(),
-                                    hashlib.sha256(path.read_bytes()).hexdigest()])
+                                    hashlib.sha256(path.read_bytes()).hexdigest(),
+                                    format(stat.S_IMODE(path.stat().st_mode), "04o")])
               if not files:
                   raise ValueError("No generated site was observed")
               return hashlib.sha256(json.dumps(files, separators=(",", ":")).encode()).hexdigest()

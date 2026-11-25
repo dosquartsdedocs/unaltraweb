@@ -103,6 +103,9 @@ hydrating datasets, rerendering sources, refreshing metrics or updating the site
 Custom Makefiles, consumer plugins and PDF-enabled manuals are outside this first
 slice. A passing source-only check is not a build, and a blocked/not-run build
 is not a successful test.
+Host regressions check the control source, including provider-context scope and
+preservation of executable Git source modes; they are not evidence of an Actions
+run or a prepared hosted runtime. Native qualification remains a separate decision.
 
 The responsible maintainer must still review the rendered pages and any manual
 PDF/cover before approval. This increment does not upload its ephemeral output,

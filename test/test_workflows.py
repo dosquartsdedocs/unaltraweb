@@ -3,7 +3,9 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import os
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -809,6 +811,22 @@ class SiteCheckBuildTests(unittest.TestCase):
         exec(compile("\n".join(lines[1:-1]), name, "exec"), namespace)
         return namespace
 
+    def staged_git_source(self, stage: Path, mode: str = "100644", *, corrupt: bool = False) -> tuple:
+        namespace = self.program("Check and build prepared source without publication")
+        data = b"#!/bin/sh\nexit 0\n"
+        oid = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+        namespace["command"] = Mock(side_effect=[
+            b"a" * 40, b"b" * 40,
+            f"{mode} blob {oid} {len(data)}\ttools/check.sh\0".encode(),
+            b"!" * len(data) if corrupt else data,
+        ])
+        # Actual YAML function and Git-format records, but no real Git repository/process.
+        with patch.object(namespace["subprocess"], "run",
+                          side_effect=AssertionError("Git/Docker/apps must stay mocked in this host fixture")):
+            tree, inventory = namespace["stage_source"](Path("/selected-checkout"), stage, "a" * 40)
+        self.assertEqual(namespace["command"].call_count, 4)
+        return namespace, tree, inventory, data
+
     def request(self, profile: str = "unaltreselfie") -> dict:
         env = dict(self.workflow()["jobs"]["check-build"]["env"])
         env.update(SOURCE_SHA="a" * 40, CALLER_SHA="a" * 40, CALLER_EVENT="workflow_dispatch",
@@ -843,6 +861,113 @@ class SiteCheckBuildTests(unittest.TestCase):
         self.assertEqual(set(workflow["on"]), {"workflow_call"})
         self.assertEqual(workflow["permissions"], {"contents": "read"})
         self.assertEqual(set(workflow["jobs"]), {"check-build"})
+
+    def test_review01_provider_context_uses_available_scope_in_actual_yaml(self) -> None:
+        job = self.workflow()["jobs"]["check-build"]
+        expected = {
+            "PROVIDER_REPOSITORY": "${{ job.workflow_repository }}",
+            "PROVIDER_SHA": "${{ job.workflow_sha }}",
+            "PROVIDER_REF": "${{ job.workflow_ref }}",
+            "PROVIDER_PATH": "${{ job.workflow_file_path }}",
+        }
+        self.assertTrue(set(expected).isdisjoint(job["env"]), "job context is unavailable at job.env")
+        steps = {step["id"]: step for step in job["steps"]}
+        self.assertEqual(steps["request"].get("env"), expected)
+        self.assertEqual(steps["execute"].get("env"), {"PROVIDER_SHA": expected["PROVIDER_SHA"]})
+
+    def test_review01_context_scope_policy_does_not_depend_on_closed_job_hash(self) -> None:
+        for context, expression in [
+            ("job", "${{ job.workflow_sha }}"),
+            ("job", "${{ format('{0}', job['workflow_sha']) }}"),
+            ("job", "${{ toJSON(job) }}"),
+            ("runner", "${{ runner.temp }}"),
+            ("steps", "${{ steps.request.outcome }}"),
+            ("env", "${{ env.SOURCE_SHA }}"),
+            ("jobs", "${{ jobs.check.outputs.state }}"),
+        ]:
+            with self.subTest(context=context, expression=expression):
+                workflow = self.workflow()
+                job = workflow["jobs"]["check-build"]
+                job["env"]["INVALID_CONTEXT"] = expression
+                digest = hashlib.sha256(json.dumps(job, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+                with patch("scripts.validate_workflows.CHECK_BUILD_JOB_POLICY_SHA256", digest):
+                    errors = site_check_build_errors(workflow)
+                self.assertTrue(any(f"job-level env cannot use the {context} context" in error for error in errors),
+                                errors)
+
+    def test_review01_job_env_scope_keeps_literals_and_available_context_roots(self) -> None:
+        for expression in ["literal job.workflow_sha", "${{ vars.job }}", "${{ inputs.runner }}",
+                           "${{ format('job.workflow_sha and runner.temp', inputs.source_sha) }}"]:
+            with self.subTest(expression=expression):
+                workflow = self.workflow()
+                job = workflow["jobs"]["check-build"]
+                job["env"]["AVAILABLE_CONTEXT"] = expression
+                digest = hashlib.sha256(json.dumps(job, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+                with patch("scripts.validate_workflows.CHECK_BUILD_JOB_POLICY_SHA256", digest):
+                    self.assertEqual(site_check_build_errors(workflow), [])
+
+    def test_review01_provider_step_wiring_is_not_replaced_by_resealing(self) -> None:
+        for step_id in ("request", "execute"):
+            with self.subTest(step=step_id):
+                workflow = self.workflow()
+                job = workflow["jobs"]["check-build"]
+                step = next(step for step in job["steps"] if step["id"] == step_id)
+                step.setdefault("env", {})["PROVIDER_SHA"] = "${{ inputs.source_sha }}"
+                digest = hashlib.sha256(json.dumps(job, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+                with patch("scripts.validate_workflows.CHECK_BUILD_JOB_POLICY_SHA256", digest):
+                    errors = site_check_build_errors(workflow)
+                self.assertTrue(any("official provider step environment" in error for error in errors), errors)
+
+    def test_review01_stage_source_preserves_git_modes_and_executable_permission(self) -> None:
+        for mode, expected in [("100644", 0o644), ("100755", 0o755)]:
+            for mask in (0o002, 0o077):
+                with self.subTest(mode=mode, umask=mask), tempfile.TemporaryDirectory() as raw:
+                    stage = Path(raw)
+                    old_mask = os.umask(mask)
+                    try:
+                        _, tree, inventory, data = self.staged_git_source(stage, mode)
+                    finally:
+                        os.umask(old_mask)
+                    target = stage / "tools/check.sh"
+                    self.assertEqual(tree, "b" * 40)
+                    self.assertEqual(target.read_bytes(), data)
+                    self.assertEqual(stat.S_IMODE(target.stat().st_mode), expected)
+                    self.assertEqual(os.access(target, os.X_OK), expected == 0o755)
+                    self.assertEqual(inventory, {"tools/check.sh": {
+                        "sha256": hashlib.sha256(data).hexdigest(), "mode": format(expected, "04o"),
+                    }})
+
+    def test_review01_post_build_mode_only_source_change_is_rejected(self) -> None:
+        for changed_mode in (0o755, 0o600, 0o4644):
+            with self.subTest(mode=changed_mode), tempfile.TemporaryDirectory() as raw:
+                stage = Path(raw)
+                namespace, _, inventory, data = self.staged_git_source(stage)
+                target = stage / "tools/check.sh"
+                target.chmod(0o644)
+                (stage / "_site").mkdir()
+                (stage / "_site/index.html").write_text("<html>host fixture</html>")
+                fingerprint = namespace["site_fingerprint"]
+                self.assertEqual(len(fingerprint(stage, inventory)), 64)
+                target.chmod(changed_mode)
+                self.assertEqual(target.read_bytes(), data)
+                with self.assertRaisesRegex(ValueError, "authoritative source"):
+                    fingerprint(stage, inventory)
+
+    def test_review01_generated_site_fingerprint_inventories_observed_modes(self) -> None:
+        fingerprint = self.program("Check and build prepared source without publication")["site_fingerprint"]
+        with tempfile.TemporaryDirectory() as raw:
+            stage = Path(raw)
+            (stage / "_site").mkdir()
+            target = stage / "_site/index.html"
+            target.write_bytes(b"<html>host fixture</html>")
+            target.chmod(0o644)
+            before = fingerprint(stage, {})
+            target.chmod(0o755)
+            self.assertNotEqual(fingerprint(stage, {}), before)
+
+    def test_review01_git_blob_identity_guard_still_rejects_same_length_corruption(self) -> None:
+        with tempfile.TemporaryDirectory() as raw, self.assertRaisesRegex(ValueError, "Source blob identity differs"):
+            self.staged_git_source(Path(raw), corrupt=True)
 
     def test_manual_exact_source_and_provider_for_each_profile(self) -> None:
         validate = self.program("Validate explicit manual caller")["validate_request"]
@@ -1032,7 +1157,9 @@ class SiteCheckBuildTests(unittest.TestCase):
                 if name == "_pages/en/index.md":
                     tree, inventory = namespace["stage_source"](Path("/selected-checkout"), Path(raw), "a" * 40)
                     self.assertEqual(tree, "b" * 40)
-                    self.assertEqual(inventory, {name: hashlib.sha256(data).hexdigest()})
+                    self.assertEqual(inventory, {name: {
+                        "sha256": hashlib.sha256(data).hexdigest(), "mode": "0644",
+                    }})
                     self.assertEqual((Path(raw) / name).read_bytes(), data)
                 else:
                     with self.assertRaises(ValueError):
@@ -1047,7 +1174,8 @@ class SiteCheckBuildTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as raw:
             stage = Path(raw)
             (stage / "source.md").write_bytes(b"source")
-            inventory = {"source.md": hashlib.sha256(b"source").hexdigest()}
+            (stage / "source.md").chmod(0o644)
+            inventory = {"source.md": {"sha256": hashlib.sha256(b"source").hexdigest(), "mode": "0644"}}
             with self.assertRaisesRegex(ValueError, "No generated site"):
                 fingerprint(stage, inventory)
             (stage / "_site").mkdir()

@@ -20,6 +20,9 @@ JOB_ENV_RUNNER_CONTEXT = re.compile(
     r"\${{.*?(?<![A-Za-z0-9_.])runner\s*(?:\.|\[).*?}}",
     re.DOTALL,
 )
+CHECK_BUILD_JOB_ENV_UNAVAILABLE_CONTEXT = re.compile(
+    r"(?<![A-Za-z0-9_.])(env|job|jobs|runner|steps)\b"
+)
 DOCKER_BUILD_COMMAND = re.compile(r"\bdocker\s+(?:build|buildx\s+build|compose\s+build)(?:\s|$)")
 CANDIDATE_EXECUTION_COMMAND = re.compile(
     r"\bdocker\s+(?:(?:container)\s+)?(?:run|create|start|exec)(?:\s|$)"
@@ -56,7 +59,7 @@ PACKAGE_PUBLISH_VERIFY_POLICY_SHA256 = "e8d99c35040770a2b00d3c62497da637739e7943
 # Extending its reviewed release records also requires published-worker tests.
 DEPLOY_PDF_PROVENANCE_POLICY_SHA256 = "da18b92db4069655e9979308dd90279ea8bfce4b77e47158efd5ac4421e06417"
 # Complete non-publishing job, including its bounded native control programs.
-CHECK_BUILD_JOB_POLICY_SHA256 = "f80e8ce8e087033fa0c7243bceb5b10d34b8fc2512569c19133d65944b95e289"
+CHECK_BUILD_JOB_POLICY_SHA256 = "ce38069da91586ff0a8f983f9ad3c5b82d549a0f3684565f01f94f8672cf08a0"
 IMAGE_WORKFLOWS = {
     "compute-images.yml",
     "docker-image.yml",
@@ -257,6 +260,30 @@ def site_check_build_errors(workflow: dict[str, Any] | None) -> list[str]:
         errors.append(prefix + "job must grant only contents: read")
     if job.get("runs-on") != "ubuntu-24.04" or job.get("timeout-minutes") != 15:
         errors.append(prefix + "runner and time budget differ from the reviewed profile")
+    # Check actual YAML scope independently of the closed control-program digest.
+    # GitHub.com admits these defining job fields at steps.env, not jobs.<id>.env.
+    job_env = job.get("env", {})
+    if not isinstance(job_env, dict):
+        errors.append(prefix + "job env must be a mapping")
+    else:
+        for name, value in job_env.items():
+            if not isinstance(value, str):
+                continue
+            for expression in re.findall(r"\${{(.*?)}}", value, re.DOTALL):
+                unquoted = re.sub(r"'(?:[^']|'')*'", "''", expression)
+                for context in sorted(set(CHECK_BUILD_JOB_ENV_UNAVAILABLE_CONTEXT.findall(unquoted))):
+                    errors.append(prefix + f"job-level env cannot use the {context} context ({name})")
+    provider_env = {
+        "PROVIDER_REPOSITORY": "${{ job.workflow_repository }}",
+        "PROVIDER_SHA": "${{ job.workflow_sha }}",
+        "PROVIDER_REF": "${{ job.workflow_ref }}",
+        "PROVIDER_PATH": "${{ job.workflow_file_path }}",
+    }
+    request = _named_step(job, "Validate explicit manual caller")
+    execute = _named_step(job, "Check and build prepared source without publication")
+    if (request.get("env") != provider_env
+            or execute.get("env") != {"PROVIDER_SHA": provider_env["PROVIDER_SHA"]}):
+        errors.append(prefix + "official provider step environment must use defining job fields")
     digest = hashlib.sha256(json.dumps(job, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     if digest != CHECK_BUILD_JOB_POLICY_SHA256:
         errors.append(prefix + "job/control program differs from the exact reviewed non-publisher boundary")

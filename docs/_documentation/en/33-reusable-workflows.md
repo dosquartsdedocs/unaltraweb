@@ -27,11 +27,21 @@ caller commit, and one profile: `unaltreselfie`, `unaltreprojecte`, `unaltredocs
 or `unaltremanual`. A task branch may be checked; publication still requires the
 separately reviewed exact `main` commit.
 
-The provider validates its own canonical file and full immutable caller reference,
+The provider validates its own canonical file and full immutable provider reference,
 then checks out that exact consumer source without persisted credentials, LFS or
 submodules. There is no command, URL, runner, Make override or image input.
 Both workflow and job grant only `contents: read`; there are no inherited secrets,
 publication environments, Pages/OIDC/package permissions, uploads or deployment.
+
+The defining provider identity comes from GitHub.com's original
+`job.workflow_repository`, `job.workflow_sha`, `job.workflow_ref` and
+`job.workflow_file_path` fields. The request step receives all four through its
+step environment; the execution step receives only the provider SHA it records.
+These fields exist, but the `job` context is not available at job-level `env`.
+See the official [context availability table](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability).
+The local policy checks this YAML scope and the original provider wiring
+independently of the sealed job digest. Host regressions and local YAML validation
+do not claim that an Actions or native build has run.
 
 This first increment requires the runner to have the declared public MCP runtime
 **already provisioned**:
@@ -67,6 +77,11 @@ blobs in an invocation-owned staging directory. Source limits are 4,096 files,
 4 MiB per blob and 256 MiB total; generated site limits are 4,096 files, 16 MiB
 per file and 256 MiB total. Links/submodules, tracked runtime caches and changed
 authoritative sources fail closed.
+Git modes `100644` and `100755` are restored explicitly as POSIX `0644` and `0755`,
+independently of the runner's umask. The source inventory binds each file's bytes
+and mode; both are revalidated after a successful build. A permission-only change
+to an authoritative source fails even when its bytes are identical. The ephemeral
+site fingerprint also includes the observed modes of generated regular files.
 This cleanup covers the controlled native-operation timeout, not sudden runner
 loss. An interrupted run without complete cleanup/result evidence is not
 certified and must never be reported as checked.
