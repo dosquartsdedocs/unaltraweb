@@ -266,7 +266,7 @@ class WorkflowTests(unittest.TestCase):
                 changed = copy.deepcopy(workflow)
                 changed["jobs"]["metrics"]["steps"][index]["with"][field] = value
                 self.assertTrue(triage_report_errors(changed, "metrics-update.yml"))
-        for field, value in (("if", "success()"), (("uses"), "actions/upload-artifact@v4"), ("continue-on-error", True)):
+        for field, value in (("if", "success()"), ("uses", "actions/upload-artifact@v4"), ("continue-on-error", True)):
             with self.subTest(field=field):
                 changed = copy.deepcopy(workflow)
                 changed["jobs"]["metrics"]["steps"][index][field] = value
