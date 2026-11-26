@@ -109,16 +109,27 @@ run or a prepared hosted runtime. Native qualification remains a separate decisi
 
 The responsible maintainer must still review the rendered pages and any manual
 PDF/cover before approval. This increment does not upload its ephemeral output,
-provide a preview URL, run a permanent Jekyll server or replace that review. Local
-rendered review remains the available route until a separately qualified preview
-transport and child-site pilot exist. Citation verification, metrics updates,
-content configuration, scaffold/dependency updates and publication remain distinct
-explicit tasks; the legacy citation/network compatibility limits are not certified
-by this increment.
+provide a preview URL, run a permanent Jekyll server or replace that review.
+**The existing local serve/preview is sufficient for rendered review.** Remote
+HTTPS hosting, access/TTL decisions and a new preview backend are not required.
+Citation verification, metrics updates, content configuration, scaffold/dependency
+updates and publication remain distinct explicit tasks; the legacy citation/network
+compatibility limits are not certified by this increment.
 
 After review and merge, publication remains a separate manual action on the exact
 reviewed `main` SHA. Do not weaken `reviewed_sha`, main-branch guards or human
 approval because an earlier check/build ran elsewhere.
+
+## Optional Local Compilation And Branch Layout
+
+A maintainer can use the supported local Jekyll build/serve route for review,
+or separately request a qualified GHA build. A possible publishing model keeps
+sources and compiled web output in different branches, with the compiled branch
+replaceable after review. This is only an option note, not an implemented migration
+or a change to the generated manual Pages workflow and its reviewed-`main` gates.
+Any branch replacement, push/force-push, deletion or Pages configuration change
+requires a separate explicit decision. Local compilation or a two-branch layout
+alone does not prove that GHA compilation, artifacts or other quota use stopped.
 
 ## unaltremanual Publishing
 
