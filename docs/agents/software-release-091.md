@@ -46,6 +46,34 @@ Existing consumer core/workflow/PDF selections remain unchanged in this first
 phase. Any later producer/record-ancestor selection must use actual verified
 commits and image identities, following the original 0.9.0 procedure.
 
+## Verified initial worker and source qualification
+
+PR150 normally merged as `837654723e667f497fc535aeacb2940a40fae490`,
+tree `f140b8c2a4f1061dabadc155f4d0473a3d8ac62e`. Its original CI
+`46750664911` and CodeQL `46750665047` succeeded at attempt 1 with all eight
+protected contexts. The actual jobs and immutable workflow bind Ruby 3.3.11
+`make gem-check`, the newly built `unaltraweb-runtime:ci`, and the Ruby, manual
+PDF, MCP, reproducibility and docs checks. Earlier local 40-test and wheel
+successes and the local gem prerequisite refusal remain separate evidence.
+
+[Initial image workflow](https://github.com/dosquartsdedocs/unaltraweb/actions/runs/46753989918)
+succeeded at attempt 1 from this actual producer. Its signed, exact-digest
+provenance/revision, native tests and promotion checks qualified the new PDF:
+
+- Reference: `ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:aa5b4bc16f6ce74142ee400cab43f8d18cbf315495bb2f203adf7e0ccec185a8`.
+- Producer: `837654723e667f497fc535aeacb2940a40fae490`.
+- Observed native source version: `0.9.1`, queried in the explicitly
+  prepared immutable image. Its complete packaged BOM hash matched producer
+  source; this is not inferred from release intent or an OCI tag label.
+- Registry platform manifest: `sha256:90f8cb60795bdb7686eb13414a8a223e9d446dadae83fcc003e404d26fa1b0a4`.
+- Registry platform config: `sha256:bd45ba64eff88392ec7a69144c095a61a22c64d3763d35c377e91f09a7f5adfe`.
+
+This record-ancestor phase adds the actual producer record while retaining the
+previous selections. A following source commit may select this real ancestor
+for core/workflow and the verified new worker for PDF. Initial MCP bytes are
+not the final release tuple. No coordinated tag, language-package publication,
+final receipt or new-worker Web10 acceptance is claimed here.
+
 ## Original delivery sequence
 
 Source qualification uses the existing `workflow-check`, `distribution-check`,
