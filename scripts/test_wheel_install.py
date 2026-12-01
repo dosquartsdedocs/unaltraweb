@@ -17,13 +17,40 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def subprocess_environment(env: dict[str, str] | None = None) -> dict[str, str]:
+    if env is not None:
+        return env
+    baseline = os.environ.copy()
+    baseline.pop("PYTHONPATH", None)
+    return baseline
+
+
 def run(command: list[str], *, cwd: Path, env: dict[str, str] | None = None, expected: int = 0) -> subprocess.CompletedProcess[str]:
-    completed = subprocess.run(command, cwd=cwd, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
+    completed = subprocess.run(command, cwd=cwd, env=subprocess_environment(env), text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=False)
     if completed.returncode != expected:
         raise RuntimeError(
             f"Command returned {completed.returncode}, expected {expected}: {' '.join(command)}\n{completed.stdout}\n{completed.stderr}"
         )
     return completed
+
+
+def source_copy_ignore(directory: str, names: list[str]) -> set[str]:
+    ignored = shutil.ignore_patterns(
+        ".git",
+        ".venv",
+        ".cache",
+        ".jekyll-cache",
+        "build",
+        "dist",
+        "*.egg-info",
+        "_site",
+        "tmp",
+        "__pycache__",
+        "*.pyc",
+    )(directory, names)
+    if Path(directory) == ROOT and (ROOT / "sandbox").is_dir():
+        ignored.add("sandbox")
+    return ignored
 
 
 def main() -> int:
@@ -33,23 +60,11 @@ def main() -> int:
         shutil.copytree(
             ROOT,
             source,
-            ignore=shutil.ignore_patterns(
-                ".git",
-                ".venv",
-                ".cache",
-                ".jekyll-cache",
-                "build",
-                "dist",
-                "*.egg-info",
-                "_site",
-                "tmp",
-                "__pycache__",
-                "*.pyc",
-            ),
+            ignore=source_copy_ignore,
         )
         wheel_dir = temp / "dist"
         wheel_dir.mkdir()
-        env = os.environ.copy()
+        env = subprocess_environment()
         env["PIP_NO_INDEX"] = "1"
         run(
             [sys.executable, "-m", "pip", "wheel", ".", "--no-deps", "--no-build-isolation", "--wheel-dir", str(wheel_dir)],
