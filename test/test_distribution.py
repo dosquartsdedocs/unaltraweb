@@ -4,6 +4,8 @@ import io
 import json
 import os
 import copy
+import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -15,6 +17,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from scripts import validate_distribution as distribution_validator
+from scripts import test_wheel_install as wheel_installer
 from unaltraweb_mcp import __version__, cli, site_tools
 from unaltraweb_mcp.distribution import (
     companion_dependency_requirements,
@@ -34,6 +37,118 @@ from scripts.validate_distribution import (
 
 
 class DistributionTests(unittest.TestCase):
+    def test_wheel_implicit_subprocess_excludes_inherited_source_pythonpath(self) -> None:
+        inherited = {"PYTHONPATH": "/factory/src", "PATH": "/native/bin"}
+        completed = subprocess.CompletedProcess(["fixture-command"], 0, stdout="ok", stderr="")
+        with patch.dict(wheel_installer.os.environ, inherited, clear=True):
+            with patch.object(wheel_installer.subprocess, "run", return_value=completed) as child:
+                self.assertIs(wheel_installer.run(["fixture-command"], cwd=wheel_installer.ROOT), completed)
+                self.assertNotIn("PYTHONPATH", child.call_args.kwargs["env"])
+                self.assertEqual(os.environ["PYTHONPATH"], inherited["PYTHONPATH"])
+
+    def test_wheel_clean_baseline_preserves_innocent_data_and_flags(self) -> None:
+        expected = {
+            "PATH": "/native/bin",
+            "PIP_NO_INDEX": "1",
+            "PIP_DISABLE_PIP_VERSION_CHECK": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "TMPDIR": "/owned/tmp",
+            "UNALTRAWEB_TEST_FLAG": "keep-exact-origin-assertions",
+        }
+        inherited = {**expected, "PYTHONPATH": "/factory/src"}
+        with patch.dict(wheel_installer.os.environ, inherited, clear=True):
+            baseline = wheel_installer.subprocess_environment()
+            self.assertEqual(baseline, expected)
+            self.assertIsNot(baseline, os.environ)
+            self.assertEqual(dict(os.environ), inherited)
+
+    def test_wheel_explicit_negative_subprocess_environment_is_not_sanitized(self) -> None:
+        inherited = {"PYTHONPATH": "/caller/src", "PIP_NO_INDEX": "1", "PATH": "/native/bin"}
+        for explicit in (
+            {"PYTHONPATH": "/negative/source", "PIP_NO_INDEX": "0", "NEGATIVE_CASE": "on"},
+            {},
+        ):
+            with self.subTest(environment=explicit):
+                original = explicit.copy()
+                completed = subprocess.CompletedProcess(["negative-fixture"], 2, stdout="", stderr="refused")
+                with patch.dict(wheel_installer.os.environ, inherited, clear=True):
+                    with patch.object(wheel_installer.subprocess, "run", return_value=completed) as child:
+                        self.assertIs(
+                            wheel_installer.run(
+                                ["negative-fixture"], cwd=wheel_installer.ROOT, env=explicit, expected=2
+                            ),
+                            completed,
+                        )
+                        self.assertIs(child.call_args.kwargs["env"], explicit)
+                        self.assertEqual(explicit, original)
+
+    def test_wheel_source_copy_excludes_only_root_operational_sandbox(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw) / "root"
+            operational = root / "sandbox" / "coordination"
+            operational.mkdir(parents=True)
+            fifo = operational / "lease.fifo"
+            os.mkfifo(fifo, 0o620)
+            before = fifo.lstat()
+            source_files = {
+                "README.md": b"ordinary source bytes\n",
+                "src/package.py": b"VALUE = b'unchanged'\n",
+                "src/data.bin": b"\x00\xff\x01",
+            }
+            for name, content in source_files.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(content)
+            copied = Path(raw) / "copied"
+            with patch.object(wheel_installer, "ROOT", root):
+                shutil.copytree(root, copied, ignore=wheel_installer.source_copy_ignore)
+            self.assertFalse((copied / "sandbox").exists())
+            after = fifo.lstat()
+            self.assertTrue(stat.S_ISFIFO(after.st_mode))
+            self.assertEqual(
+                (after.st_dev, after.st_ino, after.st_mode, after.st_mtime_ns, after.st_ctime_ns),
+                (before.st_dev, before.st_ino, before.st_mode, before.st_mtime_ns, before.st_ctime_ns),
+            )
+            for name, content in source_files.items():
+                self.assertEqual((copied / name).read_bytes(), content)
+                self.assertEqual((root / name).read_bytes(), content)
+
+    def test_wheel_source_copy_preserves_nested_source_sandbox(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw) / "root"
+            nested = root / "src" / "package" / "sandbox" / "fixture.bin"
+            nested.parent.mkdir(parents=True)
+            content = b"nested source sandbox\x00\xff\n"
+            nested.write_bytes(content)
+            copied = Path(raw) / "copied"
+            with patch.object(wheel_installer, "ROOT", root):
+                shutil.copytree(root, copied, ignore=wheel_installer.source_copy_ignore)
+            self.assertEqual((copied / nested.relative_to(root)).read_bytes(), content)
+            self.assertEqual(nested.read_bytes(), content)
+
+    def test_wheel_source_copy_still_refuses_fifo_outside_root_sandbox(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            root = Path(raw) / "root"
+            fifo = root / "src" / "ordinary.fifo"
+            fifo.parent.mkdir(parents=True)
+            os.mkfifo(fifo, 0o600)
+            before = fifo.lstat()
+            copied = Path(raw) / "copied"
+            with patch.object(wheel_installer, "ROOT", root):
+                with self.assertRaisesRegex(shutil.Error, "is a named pipe") as caught:
+                    shutil.copytree(root, copied, ignore=wheel_installer.source_copy_ignore)
+            errors = caught.exception.args[0]
+            self.assertEqual(len(errors), 1)
+            self.assertEqual(errors[0][0], str(fifo))
+            self.assertEqual(errors[0][1], str(copied / "src" / "ordinary.fifo"))
+            self.assertIn("is a named pipe", errors[0][2])
+            after = fifo.lstat()
+            self.assertTrue(stat.S_ISFIFO(after.st_mode))
+            self.assertEqual(
+                (after.st_dev, after.st_ino, after.st_mode, after.st_mtime_ns, after.st_ctime_ns),
+                (before.st_dev, before.st_ino, before.st_mode, before.st_mtime_ns, before.st_ctime_ns),
+            )
+
     def test_provider_contract_rejects_duplicate_authority_and_boolean_schema(self) -> None:
         from unaltraweb_mcp.distribution import _strict_json
         with tempfile.TemporaryDirectory() as raw:
