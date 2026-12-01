@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
   "kind": "unaltraweb-consumer-core",
-  "core_sha": "7db24abf329ad46395e20665ad718a449b906a1f",
-  "gem_version": "0.9.0"
+  "core_sha": "5d3f6190320b3bc28377eb6cc99e640e77d0bf45",
+  "gem_version": "0.9.1"
 }

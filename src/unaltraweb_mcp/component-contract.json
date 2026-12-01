@@ -8,10 +8,10 @@
   "consumer_integration": {
     "schema_version": 1,
     "core_repository": "https://github.com/dosquartsdedocs/unaltraweb.git",
-    "core_sha": "7db24abf329ad46395e20665ad718a449b906a1f",
+    "core_sha": "5d3f6190320b3bc28377eb6cc99e640e77d0bf45",
     "site_deploy_workflow": "dosquartsdedocs/unaltraweb/.github/workflows/site-deploy.yml",
-    "site_deploy_workflow_sha": "7db24abf329ad46395e20665ad718a449b906a1f",
-    "manual_pdf_image": "ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:38f62cba21cd2b50a3512bd00743a3a8413c89b99f51b55d1bb47d1bb72bad3c",
+    "site_deploy_workflow_sha": "5d3f6190320b3bc28377eb6cc99e640e77d0bf45",
+    "manual_pdf_image": "ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:aa5b4bc16f6ce74142ee400cab43f8d18cbf315495bb2f203adf7e0ccec185a8",
     "vegavisuals_sha": "a448cc50a5f511743a6fcfc213baeb9be80f4a27"
   },
   "deployment_contract": {
@@ -32,6 +32,10 @@
       {
         "reference": "ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:38f62cba21cd2b50a3512bd00743a3a8413c89b99f51b55d1bb47d1bb72bad3c",
         "producer_sha": "987412c72bee7f643125c5d7ce2cb1ee75416360"
+      },
+      {
+        "reference": "ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:aa5b4bc16f6ce74142ee400cab43f8d18cbf315495bb2f203adf7e0ccec185a8",
+        "producer_sha": "837654723e667f497fc535aeacb2940a40fae490"
       }
     ],
     "caller_migrations": [
@@ -148,10 +152,10 @@
     "manual_pdf": {
       "kind": "container",
       "name": "unaltraweb manual PDF worker",
-      "version": "0.9.0",
-      "release": "v0.9.0",
+      "version": "0.9.1",
+      "release": "v0.9.1",
       "release_status": "released",
-      "reference": "ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:38f62cba21cd2b50a3512bd00743a3a8413c89b99f51b55d1bb47d1bb72bad3c",
+      "reference": "ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:aa5b4bc16f6ce74142ee400cab43f8d18cbf315495bb2f203adf7e0ccec185a8",
       "image_repository": "ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf",
       "repository": "https://github.com/dosquartsdedocs/unaltraweb",
       "included_in_wheel": false,
