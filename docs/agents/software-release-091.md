@@ -33,12 +33,11 @@ version `0.9.1`. Python and Ruby continue to derive their versions from the
 canonical component contract. The native launcher, factory manifest and runtime
 references follow that contract; no second version mechanism is introduced.
 
-The currently selected published PDF worker remains its actual `0.9.0` digest
-`38f62cba21cd2b50a3512bd00743a3a8413c89b99f51b55d1bb47d1bb72bad3c`
-until an original signed candidate run produces and verifies the affected new
-worker. Its new immutable digest, native version and actual producer must be
-recorded before selection. Changing the distribution version does not relabel
-the old worker or publish a new image.
+The first source phase retained the actual published PDF `0.9.0` digest
+`38f62cba21cd2b50a3512bd00743a3a8413c89b99f51b55d1bb47d1bb72bad3c`.
+The final source selection below advances only after the original signed new
+candidate, its native version and actual producer were verified and recorded.
+Changing a distribution version never relabels the old worker.
 
 Unchanged computation Python/R and web capture retain `0.4.0`; private QGIS
 retains `0.6.1`; diavisuals and vegavisuals retain `0.5.0` and `0.5.1`.
@@ -68,11 +67,16 @@ provenance/revision, native tests and promotion checks qualified the new PDF:
 - Registry platform manifest: `sha256:90f8cb60795bdb7686eb13414a8a223e9d446dadae83fcc003e404d26fa1b0a4`.
 - Registry platform config: `sha256:bd45ba64eff88392ec7a69144c095a61a22c64d3763d35c377e91f09a7f5adfe`.
 
-This record-ancestor phase adds the actual producer record while retaining the
-previous selections. A following source commit may select this real ancestor
-for core/workflow and the verified new worker for PDF. Initial MCP bytes are
-not the final release tuple. No coordinated tag, language-package publication,
-final receipt or new-worker Web10 acceptance is claimed here.
+Record ancestor `5d3f6190320b3bc28377eb6cc99e640e77d0bf45`
+adds the actual producer record while retaining the previous selections. This
+following source commit selects that real ancestor for independent core and
+site-deploy workflow identity, with native gem `0.9.1`, and selects the verified
+new immutable PDF above with its observed native `0.9.1` identity. The PDF is
+already published and signed under its producer SHA; it remains independent of
+the final runtime/MCP candidate digests and receives no invented self-digest.
+Initial MCP bytes are not the final release tuple. No coordinated tag,
+language-package publication, final receipt or new-worker Web10 acceptance is
+claimed at this source phase.
 
 ## Original delivery sequence
 
