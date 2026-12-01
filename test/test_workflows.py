@@ -249,6 +249,151 @@ class WorkflowTests(unittest.TestCase):
                         self.assertTrue(any("required suite step" in error for error in ci_scope_errors(changed)))
 
 
+    def test_ci_native_readback_has_only_exact_read_permissions_and_context(self) -> None:
+        """HOST contracts only; no GitHub token/API transfer is executed."""
+        workflow = load_workflow(ROOT / ".github/workflows/ci.yml")
+        self.assertEqual(ci_scope_errors(workflow), [])
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        python = workflow["jobs"]["python"]
+        self.assertEqual(python["permissions"], {"contents": "read", "actions": "read"})
+        for job_name, job in workflow["jobs"].items():
+            if job_name != "python":
+                self.assertNotIn("permissions", job)
+        steps = {step["name"]: step for step in python["steps"]}
+        readback = steps["Read back synthetic native candidate by exact ID"]
+        self.assertEqual(readback["uses"], "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093")
+        self.assertEqual(readback["with"], {
+            "artifact-ids": "${{ steps.synthetic_upload.outputs.artifact-id }}",
+            "github-token": "${{ github.token }}",
+            "repository": "${{ github.repository }}",
+            "run-id": "${{ github.run_id }}",
+            "merge-multiple": True,
+            "path": "${{ runner.temp }}/synthetic-release-readback",
+        })
+        upload = steps["Upload synthetic native candidate"]["with"]
+        self.assertEqual(upload["retention-days"], 1)
+        self.assertIs(upload["overwrite"], False)
+        self.assertEqual(steps["Verify real Actions v4 native candidate bytes"]["env"],
+                         {"TRANSFER_SHA256": "${{ steps.synthetic.outputs.sha256 }}"})
+
+    def test_ci_native_readback_rejects_missing_or_expanded_python_permissions(self) -> None:
+        workflow = load_workflow(ROOT / ".github/workflows/ci.yml")
+        permissions = (
+            None, {}, {"actions": "read"}, {"contents": "read"}, "read-all", "write-all",
+            {"contents": "write", "actions": "read"},
+            {"contents": "read", "actions": "write"},
+            {"contents": "read", "actions": "admin"},
+            {"contents": "read", "actions": "read", "id-token": "write"},
+            {"contents": "read", "actions": "read", "packages": "read"},
+            {"contents": "read", "actions": "read", "security-events": "write"},
+        )
+        for value in permissions:
+            with self.subTest(permissions=value):
+                changed = copy.deepcopy(workflow)
+                changed["jobs"]["python"]["permissions"] = value
+                self.assertTrue(any("job boundary cannot skip" in error for error in ci_scope_errors(changed)))
+        changed = copy.deepcopy(workflow)
+        del changed["jobs"]["python"]["permissions"]
+        self.assertTrue(any("job boundary cannot skip" in error for error in ci_scope_errors(changed)))
+
+    def test_ci_native_read_authority_cannot_expand_other_jobs_or_global_scope(self) -> None:
+        workflow = load_workflow(ROOT / ".github/workflows/ci.yml")
+        for job_name in ("distribution", "gem", "docker"):
+            for value in ({"contents": "read"}, {"contents": "read", "actions": "read"}, "read-all"):
+                with self.subTest(job=job_name, permissions=value):
+                    changed = copy.deepcopy(workflow)
+                    changed["jobs"][job_name]["permissions"] = value
+                    self.assertTrue(any("job boundary cannot skip" in error for error in ci_scope_errors(changed)))
+        changed = copy.deepcopy(workflow)
+        changed["permissions"] = {"contents": "read", "actions": "read"}
+        self.assertTrue(any("only contents: read" in error for error in ci_scope_errors(changed)))
+
+    def test_ci_native_readback_rejects_token_run_repository_and_ID_fallbacks(self) -> None:
+        workflow = load_workflow(ROOT / ".github/workflows/ci.yml")
+        name = "Read back synthetic native candidate by exact ID"
+        original = next(step for step in workflow["jobs"]["python"]["steps"] if step["name"] == name)["with"]
+        variants = [("omitted-" + field, {key: value for key, value in original.items() if key != field})
+                    for field in original]
+        for field, value in (
+            ("github-token", ""), ("github-token", None),
+            ("github-token", "${{ secrets.PAT }}"), ("github-token", "${{ secrets.GITHUB_TOKEN }}"),
+            ("repository", "another/repository"), ("repository", "${{ github.event.pull_request.head.repo.full_name }}"),
+            ("run-id", "123"), ("run-id", "${{ github.event.workflow_run.id }}"),
+            ("artifact-ids", ""), ("artifact-ids", "latest"),
+            ("artifact-ids", "${{ steps.other.outputs.artifact-id }}"),
+            ("merge-multiple", False), ("merge-multiple", 1), ("path", "unverified"),
+        ):
+            variants.append((field + "=" + str(value), {**original, field: value}))
+        by_name = {key: value for key, value in original.items() if key != "artifact-ids"}
+        variants.extend([
+            ("name-instead-of-ID", {**by_name, "name": "latest"}),
+            ("pattern-instead-of-ID", {**by_name, "pattern": "*"}),
+            ("extra-name-fallback", {**original, "name": "synthetic-native-latest"}),
+            ("extra-fallback", {**original, "fallback": "latest"}),
+            ("missing-mapping", None),
+        ])
+        for label, settings in variants:
+            with self.subTest(mutation=label):
+                changed = copy.deepcopy(workflow)
+                step = next(step for step in changed["jobs"]["python"]["steps"] if step["name"] == name)
+                step["with"] = settings
+                self.assertTrue(any("synthetic native controls" in error for error in ci_scope_errors(changed)))
+
+    def test_ci_native_controls_reject_hash_verifier_retention_and_source_changes(self) -> None:
+        workflow = load_workflow(ROOT / ".github/workflows/ci.yml")
+        prepare = "Prepare synthetic native candidate for Actions v4"
+        upload = "Upload synthetic native candidate"
+        readback = "Read back synthetic native candidate by exact ID"
+        verify = "Verify real Actions v4 native candidate bytes"
+        mutations = (
+            (prepare, ("run",), "python another-producer.py"),
+            (prepare, ("id",), "other"),
+            (upload, ("with", "retention-days"), 7),
+            (upload, ("with", "retention-days"), True),
+            (upload, ("with", "overwrite"), True),
+            (upload, ("with", "overwrite"), 0),
+            (upload, ("with", "name"), "synthetic-native-latest"),
+            (upload, ("with", "path"), "another-control"),
+            (upload, ("with", "if-no-files-found"), "ignore"),
+            (upload, ("uses",), "actions/upload-artifact@v4"),
+            (readback, ("uses",), "actions/download-artifact@v4"),
+            (readback, ("env",), {"GH_TOKEN": "${{ secrets.PAT }}"}),
+            (verify, ("env", "TRANSFER_SHA256"), "0" * 64),
+            (verify, ("env",), {}),
+            (verify, ("run",), ":"),
+            (verify, ("run",), 'python scripts/test_candidate_transfer.py verify --path "$RUNNER_TEMP/synthetic-release-readback"'),
+            (verify, ("continue-on-error",), True),
+            (verify, ("if",), False),
+        )
+        for name, fields, value in mutations:
+            with self.subTest(step=name, fields=fields, value=value):
+                changed = copy.deepcopy(workflow)
+                target = next(step for step in changed["jobs"]["python"]["steps"] if step["name"] == name)
+                for field in fields[:-1]:
+                    target = target[field]
+                target[fields[-1]] = value
+                self.assertTrue(any("synthetic native controls" in error for error in ci_scope_errors(changed)))
+
+    def test_ci_native_controls_cannot_be_removed_duplicated_or_reordered(self) -> None:
+        workflow = load_workflow(ROOT / ".github/workflows/ci.yml")
+        names = ("Prepare synthetic native candidate for Actions v4", "Upload synthetic native candidate",
+                 "Read back synthetic native candidate by exact ID", "Verify real Actions v4 native candidate bytes")
+        for name in names:
+            for mutation in ("removed", "duplicated"):
+                with self.subTest(step=name, mutation=mutation):
+                    changed = copy.deepcopy(workflow)
+                    steps = changed["jobs"]["python"]["steps"]
+                    if mutation == "removed":
+                        changed["jobs"]["python"]["steps"] = [step for step in steps if step["name"] != name]
+                    else:
+                        steps.append(copy.deepcopy(next(step for step in steps if step["name"] == name)))
+                    self.assertTrue(any("synthetic native controls" in error for error in ci_scope_errors(changed)))
+        changed = copy.deepcopy(workflow)
+        steps = changed["jobs"]["python"]["steps"]
+        indexes = [index for index, step in enumerate(steps) if step["name"] in names]
+        steps[indexes[0]], steps[indexes[1]] = steps[indexes[1]], steps[indexes[0]]
+        self.assertTrue(any("synthetic native controls" in error for error in ci_scope_errors(changed)))
+
     def test_metrics_triage_upload_keeps_failure_reports_and_seven_days(self) -> None:
         workflow = load_workflow(ROOT / ".github/workflows/metrics-update.yml")
         self.assertEqual(triage_report_errors(workflow, "metrics-update.yml"), [])
