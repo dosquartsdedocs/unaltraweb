@@ -30,7 +30,8 @@
 \usepackage{xurl}
 \usepackage{hyperref}
 \usepackage{bookmark}
-\usepackage[$babel-lang$]{babel}
+% Markdown supplies Unicode accents; language shorthands must not rewrite code.
+\usepackage[shorthands=off,$babel-lang$]{babel}
 
 \geometry{inner=25mm,outer=22mm,top=24mm,bottom=26mm}
 \setmainfont{DejaVu Serif}

@@ -155,3 +155,66 @@ toc: true
             float(subsection_title.attrib["xMin"]),
             delta=1.0,
         )
+
+    def test_inline_code_keeps_literal_quotes_under_babel_languages(self) -> None:
+        expressions = (
+            '"CODICOMAR" = \'36\'',
+            '"CODIMUNI" = \'000001\'',
+            '"indic_housing_non_main_pct" IS NULL',
+        )
+        metadata = """---
+title: Literal inline code
+author: Test author
+short-title: Literal inline code
+trailer-id: "00000000000000000000000000000000"
+babel-lang: LANGUAGE
+primary-color: "990000"
+band-color: "990000"
+secondary-color: "003366"
+muted-color: "666666"
+internal-link-color: "003366"
+external-link-color: "990000"
+citation-link-color: "C2185B"
+inline-code-color: "6F2B70"
+series: Test series
+rights: Test rights
+metadata-page-title: Metadata
+listing-label: Code example
+list-of-figures-title: List of figures
+list-of-tables-title: List of tables
+list-of-listings-title: List of code examples
+---
+
+# Literal fields
+
+Informació en català.
+
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            for language in ("catalan", "spanish", "english"):
+                with self.subTest(language=language):
+                    source = metadata.replace("LANGUAGE", language) + "\n\n".join(
+                        f"`{expression}`" for expression in expressions
+                    ) + "\n"
+                    output = Path(directory) / f"inline-code-{language}.pdf"
+                    completed = subprocess.run(
+                        [
+                            "pandoc", "--from=markdown", "--standalone",
+                            "--top-level-division=chapter", f"--template={TEMPLATE}",
+                            "--pdf-engine=xelatex", f"--output={output}",
+                        ],
+                        input=source, text=True, stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE, check=False,
+                    )
+                    self.assertEqual(0, completed.returncode, completed.stderr)
+                    extracted = subprocess.run(
+                        ["pdftotext", str(output), "-"], text=True,
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, check=True,
+                    ).stdout
+                    text = " ".join(extracted.split())
+                    for expression in expressions:
+                        self.assertIn(expression, text)
+                    self.assertIn("Informació en català.", text)
+                    self.assertNotIn("ÇODICOMAR", text)
+                    self.assertNotIn("ÇODIMUNI", text)
+                    self.assertNotIn("ïndic_housing_non_main_pct", text)

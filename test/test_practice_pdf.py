@@ -19,6 +19,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "practiques/demo/ca/alumnat/LLEGIU-ME.md"
 IMAGE_ID = "sha256:" + "a" * 64
 IMAGE = "example/pdf@sha256:" + "b" * 64
+QUOTED_EXPRESSIONS = (
+    '"CODICOMAR" = \'36\'',
+    '"CODIMUNI" = \'000001\'',
+    '"indic_housing_non_main_pct" IS NULL',
+)
 CONFIG = {
     "title": "Test course", "lang": "ca", "languages": ["ca", "es", "en"],
     "exclude": ["practiques/", "sandbox/", "dist/"],
@@ -30,6 +35,230 @@ CONFIG = {
         "pdf": {"mark_drafts": True},
     }},
 }
+
+
+class PracticeTitleOnlyHostTests(unittest.TestCase):
+    """Pure metadata/template contracts: no prepare, snapshot, Git or renderer."""
+
+    def setUp(self):
+        self.config = copy.deepcopy(CONFIG)
+        self.front = {"title": "Llegiu-me", "short_title": "Llegiu-me", "lang": "ca"}
+        self.shared_metadata = {
+            "title": "Test course", "short-title": "TEST", "subject": "Test subject",
+            "subject-code": "12345", "series": "Dos quarts de docs",
+            "teaching-guides": [{"degree": "First degree", "subject-code": "12345"},
+                                {"degree": "Second degree", "subject-code": "67890"}],
+            "faculty": "Faculty", "institution": "University", "location": "Town",
+            "author": "Test author", "draft": True, "draft-label": "ESBORRANY",
+        }
+        self.manual = SimpleNamespace(build_metadata=lambda *args: copy.deepcopy(self.shared_metadata))
+
+    def metadata(self, *, audience="alumnat", **front):
+        return practice_pdf.practice_metadata(
+            self.manual, Path("/unused-host-fixture"), self.config,
+            {**self.front, **front}, SOURCE, "ca", audience, "v1",
+        )
+
+    def test_absent_flag_keeps_legacy_metadata(self):
+        metadata = self.metadata()
+        self.assertNotIn("practice-title-only", metadata)
+        self.assertEqual("Llegiu-me", metadata["title"])
+        self.assertEqual("12345, 67890", metadata["subject-codes"])
+        self.assertEqual("v1", metadata["practice-version"])
+
+    def test_false_flag_is_identical_to_absent(self):
+        self.assertEqual(self.metadata(), self.metadata(practice_title_only=False))
+
+    def test_true_adds_only_the_per_document_layout_value(self):
+        selected = self.metadata(practice_title_only=True)
+        self.assertIs(selected.pop("practice-title-only"), True)
+        self.assertEqual(self.metadata(), selected)
+
+    def test_flag_requires_a_strict_boolean(self):
+        for value in (None, 0, 1, "true", "false", "yes", [], {}, ()):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "practice_title_only must be a boolean"):
+                self.metadata(practice_title_only=value)
+
+    def test_source_and_global_metadata_are_not_mutated(self):
+        before = copy.deepcopy((self.config, self.front, self.shared_metadata))
+        self.metadata(practice_title_only=True)
+        self.assertEqual(before, (self.config, self.front, self.shared_metadata))
+
+    def test_a_global_flag_does_not_enable_the_document_layout(self):
+        self.config["unaltraweb"]["manual"]["metadata"]["practice_title_only"] = True
+        self.assertNotIn("practice-title-only", self.metadata())
+
+    def test_both_recipients_retain_internal_course_metadata(self):
+        for audience in ("alumnat", "docent"):
+            with self.subTest(audience=audience):
+                metadata = self.metadata(audience=audience, practice_title_only=True)
+                for key in ("subject", "subject-code", "teaching-guides", "faculty", "institution", "location", "author"):
+                    self.assertEqual(self.shared_metadata[key], metadata[key])
+                self.assertEqual("12345, 67890", metadata["subject-codes"])
+
+    def test_title_only_template_gates_fixed_banners_and_headers(self):
+        template = (ROOT / "scripts/manual/templates/practice.tex").read_text()
+        header_gate = "$if(practice-title-only)$\n\\renewcommand{\\headrulewidth}{0pt}\n$else$\n"
+        self.assertIn(header_gate, template)
+        header_legacy = template.split(header_gate, 1)[1].split("$endif$", 1)[0]
+        self.assertIn("$course-short-title$", header_legacy)
+        self.assertIn("$practice-version$", header_legacy)
+        opening = template.split("\\thispagestyle{practicefirst}\n", 1)[1]
+        self.assertTrue(opening.startswith("$if(practice-title-only)$\n$else$\n"))
+        common_title = "{\\LARGE\\sffamily\\bfseries\\color{ManualSecondary}$title$}\\par"
+        banner = opening.split("$if(practice-title-in-body)$\n", 1)[0]
+        self.assertTrue(banner.endswith("$endif$\n"))
+        for field in ("series", "audience-label", "subject", "subject-codes", "teaching-guides.degree",
+                      "institution-line", "author", "practice-version", "series-logo", "cover-logo"):
+            self.assertIn("$" + field + "$", banner)
+        self.assertEqual(1, template.count("$title$"))
+        self.assertEqual(1, template.count("$body$"))
+
+    def test_legacy_layout_and_discreet_draft_pagination_footer_remain(self):
+        template = (ROOT / "scripts/manual/templates/practice.tex").read_text()
+        self.assertIn(r"\fancyhead[L]{\small\sffamily\color{ManualMuted}$course-short-title$}", template)
+        self.assertIn(r"\fancyhead[R]{\small\sffamily\color{ManualMuted}$short-title$}", template)
+        self.assertIn(r"\fancyfoot[L]{\footnotesize\sffamily\color{ManualMuted}v$practice-version$ · $lang$}", template)
+        common = template.split("$endif$\n", 1)[1]
+        self.assertIn(r"\fancyfoot[C]{\footnotesize\sffamily\color{ManualMuted}$if(draft)$$draft-label$$endif$}", common)
+        self.assertIn(r"\fancyfoot[R]{\footnotesize\sffamily\color{ManualMuted}\thepage/\pageref*{LastPage}}", common)
+
+    def test_layout_metadata_changes_existing_fingerprint_input_without_prepare(self):
+        controller = Path(practice_pdf.__file__).read_text()
+        self.assertIn('files["metadata.yml"] = yaml.safe_dump(metadata', controller)
+        self.assertIn('"prepared_inputs": {name: digest(content) for name, content in files.items()}', controller)
+
+        def fingerprint(metadata):
+            files = {"source.md": b"# Task\n", "metadata.yml": yaml.safe_dump(metadata, allow_unicode=True, sort_keys=False).encode()}
+            return practice_pdf.digest(practice_pdf.canonical({
+                "schema_version": 1, "source": SOURCE, "version": "v1", "image_id": IMAGE_ID,
+                "original_inputs": {}, "factory_inputs": {},
+                "prepared_inputs": {name: practice_pdf.digest(content) for name, content in files.items()},
+            }))
+
+        default = fingerprint(self.metadata())
+        self.assertEqual(default, fingerprint(self.metadata(practice_title_only=False)))
+        self.assertNotEqual(default, fingerprint(self.metadata(practice_title_only=True)))
+
+    def test_capability_declares_the_strict_document_flag(self):
+        with patch.object(site_tools, "project_path", return_value=Path("/unused-host-fixture")), \
+             patch.object(site_tools, "site_config", return_value=self.config), \
+             patch.object(site_tools, "site_profile", return_value="unaltremanual"), \
+             patch.object(site_tools, "feature_flags", return_value={"manual": True}), \
+             patch.object(site_tools, "configured_languages", return_value=["ca"]):
+            capabilities = site_tools.manual_authoring_capabilities(Path("/unused-host-fixture"))
+        reading = next(row for row in capabilities["components"] if row["id"] == "private_practice_readings")
+        self.assertIn("practice_title_only: true", reading["syntax"])
+        self.assertIn("strict boolean", reading["guidance"])
+        self.assertIn("shared course metadata stays internal and unchanged", reading["guidance"])
+
+    def test_reference_documents_the_selected_llegiu_me_title(self):
+        guide = (ROOT / "docs/_documentation/en/47-private-practice-pdfs.md").read_text()
+        self.assertIn("title: Llegiu-me\nshort_title: Llegiu-me\npractice_title_only: true", guide)
+        self.assertIn("Absent or `false` preserves the default layout", guide)
+        self.assertIn("shared course metadata remains unchanged internally", guide)
+
+
+class PracticeTitleRepresentationHostTests(unittest.TestCase):
+    """Pure Markdown classification and template contracts, never a PDF render."""
+
+    def setUp(self):
+        self.metadata = {"title": "Llegiu-me", "practice-title-only": True}
+
+    def owns_title(self, markdown, **metadata):
+        return practice_pdf.practice_title_in_body(markdown, {**self.metadata, **metadata})
+
+    def test_plain_opening_h1_owns_the_title(self):
+        self.assertTrue(self.owns_title("# Llegiu-me\n\n## Obrir el projecte\n\nPrimer pas.\n"))
+
+    def test_setext_h1_owns_the_title(self):
+        self.assertTrue(self.owns_title("Llegiu-me\n=========\n\n## Obrir el projecte\n"))
+
+    def test_blank_lines_CRLF_and_closing_hashes_are_preserved(self):
+        for text in ("\n\n# Llegiu-me\n", "# Llegiu-me\r\n\r\nText.\r\n", "# Llegiu-me ###\n"):
+            with self.subTest(text=text):
+                self.assertTrue(self.owns_title(text))
+
+    def test_front_matter_title_without_body_h1_uses_the_wrapper(self):
+        for text in ("", "Primer pas.\n", "## Obrir el projecte\n\nText.\n"):
+            with self.subTest(text=text):
+                self.assertFalse(self.owns_title(text))
+
+    def test_classifier_never_rewrites_body_or_metadata(self):
+        text = "# Llegiu-me\n\n## Dades\n\n[Inici](#llegiu-me)\n\nCrèdits: Equip docent.\n"
+        before = copy.deepcopy(self.metadata)
+        self.assertTrue(practice_pdf.practice_title_in_body(text, self.metadata))
+        self.assertEqual(before, self.metadata)
+        self.assertEqual("# Llegiu-me\n\n## Dades\n\n[Inici](#llegiu-me)\n\nCrèdits: Equip docent.\n", text)
+
+    def test_different_opening_h1_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "one plain opening H1 matching title"):
+            self.owns_title("# Guia docent\n\nText.\n")
+
+    def test_repeated_h1_is_refused(self):
+        for text in ("# Llegiu-me\n\n# Llegiu-me\n", "# Llegiu-me\n\n# Obrir el projecte\n"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "H2 or deeper"):
+                self.owns_title(text)
+
+    def test_nonopening_h1_is_refused(self):
+        for text in ("Una introducció.\n\n# Llegiu-me\n", "<!-- Nota -->\n\n# Llegiu-me\n"):
+            with self.subTest(text=text), self.assertRaisesRegex(ValueError, "opening H1"):
+                self.owns_title(text)
+
+    def test_formatted_h1_is_not_silently_reinterpreted(self):
+        for text in ("# **Llegiu-me**\n", "# `Llegiu-me`\n", "# [Llegiu-me](https://example.org)\n",
+                     "# Llegiu-me {#inici}\n"):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                self.owns_title(text)
+
+    def test_fenced_code_is_not_a_body_title(self):
+        text = "```markdown\n# Llegiu-me\n```\n\n## Exemple\n"
+        self.assertFalse(self.owns_title(text))
+
+    def test_quoted_example_heading_is_not_a_document_title(self):
+        self.assertFalse(self.owns_title("> # Llegiu-me\n\n## Exemple\n"))
+
+    def test_legacy_mode_does_not_parse_or_restrict_h1(self):
+        for metadata in ({}, {"practice-title-only": False}):
+            with self.subTest(metadata=metadata), patch.object(practice_pdf, "MarkdownIt", side_effect=AssertionError("No new legacy parsing")):
+                self.assertFalse(practice_pdf.practice_title_in_body("# Un altre títol\n\n# Secció\n", metadata))
+
+    def test_template_has_one_wrapper_title_gate_and_body(self):
+        template = (ROOT / "scripts/manual/templates/practice.tex").read_text()
+        gate = "$if(practice-title-in-body)$\n$else$\n"
+        self.assertEqual(1, template.count(gate))
+        title_branch = template.split(gate, 1)[1].split("$endif$", 1)[0]
+        self.assertIn("$title$", title_branch)
+        self.assertIn("$endif$\n$body$", template)
+        self.assertEqual(1, template.count("$title$"))
+        self.assertEqual(1, template.count("$body$"))
+
+    def test_title_only_has_no_numeric_heading_prefix_but_legacy_keeps_numbering(self):
+        template = (ROOT / "scripts/manual/templates/practice.tex").read_text()
+        self.assertIn("$if(practice-title-only)$\n\\setcounter{secnumdepth}{0}\n$else$\n\\setcounter{secnumdepth}{2}\n$endif$", template)
+
+    def test_existing_controller_connects_classifier_before_serializing_unchanged_body(self):
+        controller = Path(practice_pdf.__file__).read_text()
+        classifier = 'if practice_title_in_body(markdown, metadata):\n            metadata["practice-title-in-body"] = True'
+        self.assertIn(classifier, controller)
+        self.assertLess(controller.index(classifier), controller.index('files["source.md"] = markdown.encode()'))
+        self.assertLess(controller.index(classifier), controller.index('files["metadata.yml"] = yaml.safe_dump(metadata'))
+        self.assertIn('files["original.md"] = text.encode()', controller)
+
+    def test_body_title_choice_is_an_existing_fingerprint_input(self):
+        selected = {**self.metadata, "practice-title-in-body": True}
+        one = practice_pdf.digest(yaml.safe_dump(self.metadata, sort_keys=False).encode())
+        two = practice_pdf.digest(yaml.safe_dump(selected, sort_keys=False).encode())
+        self.assertNotEqual(one, two)
+        self.assertIn('"prepared_inputs": {name: digest(content) for name, content in files.items()}', Path(practice_pdf.__file__).read_text())
+
+    def test_reference_and_capability_describe_body_title_contract(self):
+        guide = (ROOT / "docs/_documentation/en/47-private-practice-pdfs.md").read_text()
+        capability_source = Path(site_tools.__file__).read_text()
+        for phrase in ("# Llegiu-me", "H2 or deeper", "unnumbered", "attribution"):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, guide)
+                self.assertIn(phrase, capability_source)
 
 
 class PracticePdfFixture(unittest.TestCase):
@@ -172,6 +401,52 @@ class PracticePdfTests(PracticePdfFixture):
         self.assertNotIn(r"\begin{titlepage}", template)
         self.assertIn("($subject-codes$)", template)
         self.assertIn("width=58mm,height=26mm", template)
+
+    def test_catalan_inline_code_snapshot_disables_shorthands_without_rewriting_source(self):
+        authored = self.source.read_text() + "\n" + "\n\n".join(
+            f"`{expression}`" for expression in QUOTED_EXPRESSIONS
+        ) + "\n"
+        self.source.write_text(authored)
+        with patch.object(practice_pdf, "run_process", side_effect=AssertionError("No renderer")):
+            plan = self.plan()
+
+        self.assertEqual(authored.encode(), plan["files"]["original.md"])
+        self.assertEqual(authored, self.source.read_text())
+        for expression in QUOTED_EXPRESSIONS:
+            self.assertIn(f"`{expression}`".encode(), plan["files"]["source.md"])
+        self.assertIn(
+            rb"\usepackage[shorthands=off,$babel-lang$]{babel}",
+            plan["files"]["practice.tex"],
+        )
+        self.assertEqual("catalan", plan["metadata"]["babel-lang"])
+        self.assertEqual("12345, 67890", plan["metadata"]["subject-codes"])
+        self.assertEqual(IMAGE_ID, plan["image_id"])
+        self.assertEqual(
+            practice_pdf.digest((ROOT / "scripts/manual/templates/manual.tex").read_bytes()),
+            plan["factory_inputs"]["scripts/manual/templates/manual.tex"],
+        )
+
+    def test_template_only_change_gets_new_fingerprint_with_the_same_worker_image(self):
+        factory = self.project / "factory"
+        shutil.copytree(ROOT / "scripts/manual", factory / "scripts/manual")
+        controller = factory / "src/unaltraweb_mcp/practice_pdf.py"
+        controller.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / "src/unaltraweb_mcp/practice_pdf.py", controller)
+        with patch.object(practice_pdf, "run_process", side_effect=AssertionError("No renderer")):
+            first = practice_pdf.prepare(self.project, factory, SOURCE, "v1", IMAGE_ID)
+            template = factory / "scripts/manual/templates/manual.tex"
+            template.write_bytes(template.read_bytes() + b"\n% Changed template input.\n")
+            second = practice_pdf.prepare(self.project, factory, SOURCE, "v1", IMAGE_ID)
+
+        self.assertEqual(IMAGE_ID, first["image_id"])
+        self.assertEqual(first["image_id"], second["image_id"])
+        self.assertEqual(first["original_inputs"], second["original_inputs"])
+        self.assertNotEqual(first["fingerprint"], second["fingerprint"])
+        self.assertNotEqual(first["job"], second["job"])
+        self.assertNotEqual(
+            first["factory_inputs"]["scripts/manual/templates/manual.tex"],
+            second["factory_inputs"]["scripts/manual/templates/manual.tex"],
+        )
 
     def test_language_and_audience_names_are_explicit(self):
         for language, basename in practice_pdf.BASENAMES.items():
@@ -384,14 +659,20 @@ class PracticePdfIntegrationTests(PracticePdfFixture):
         from pypdf import PdfReader
         asset = self.source.parent / "figure.png"
         Image.new("RGB", (640, 400), "#eeeeee").save(asset)
-        self.source.write_text(self.source.read_text() + '\n![Accessible image description](figure.png "A bounded figure.")\n\n| Field | Value |\n| --- | --- |\n| A | B |\n\nTable: A compact table.\n')
+        self.source.write_text(self.source.read_text() + '\n![Accessible image description](figure.png "A bounded figure.")\n\n| Field | Value |\n| --- | --- |\n| A | B |\n\nTable: A compact table.\n'
+                               + "\n" + "\n\n".join(f"`{expression}`" for expression in QUOTED_EXPRESSIONS) + "\n")
         image = os.environ["UNALTRAWEB_PRACTICE_TEST_IMAGE"]
         result = self.build(image=image)
         pdf = self.project / result["pdf"]
         reader = PdfReader(pdf)
-        text = " ".join((page.extract_text() or "") for page in reader.pages)
+        text = " ".join(" ".join((page.extract_text() or "") for page in reader.pages).split())
         self.assertIn("12345, 67890", text)
         self.assertIn("A bounded figure.", text)
+        for expression in QUOTED_EXPRESSIONS:
+            self.assertIn(expression, text)
+        self.assertNotIn("ÇODICOMAR", text)
+        self.assertNotIn("ÇODIMUNI", text)
+        self.assertNotIn("ïndic_housing_non_main_pct", text)
         self.assertNotIn("2026/2027", text)
         self.assertTrue(all(float(page.mediabox.width) > float(page.mediabox.height) for page in reader.pages))
         before = pdf.read_bytes()
