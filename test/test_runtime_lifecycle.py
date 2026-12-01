@@ -2,11 +2,114 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
 
 from unaltraweb_mcp import runtime_lifecycle as lifecycle
+
+
+class ImageObservationTests(unittest.TestCase):
+    """HOST-only contracts: mocked JSON does not evaluate Docker's Go template."""
+
+    def test_image_format_looks_up_optional_labels_as_a_map(self):
+        expected = ('{"id":{{json .Id}},"repo_digests":{{json .RepoDigests}},'
+                    '"os":{{json .Os}},"architecture":{{json .Architecture}},'
+                    '"source_revision":{{with index .Config "Labels"}}'
+                    '{{json (index . "org.opencontainers.image.revision")}}{{else}}null{{end}}}')
+        self.assertEqual(expected, lifecycle.IMAGE_FORMAT)
+        self.assertNotIn(".Config.Labels", lifecycle.IMAGE_FORMAT)
+
+    def test_mocked_revision_values_preserve_exact_identity_and_retention(self):
+        image_id = "sha256:" + "a" * 64
+        digests = ["registry.example/manual@sha256:" + f"{number:064x}" for number in range(34)]
+        for revision in (None, "c" * 40, ""):
+            with self.subTest(source_revision=revision):
+                observed = {"id": image_id, "repo_digests": digests, "source_revision": revision,
+                            "os": "linux", "architecture": "amd64"}
+                process = SimpleNamespace(returncode=0, stdout=json.dumps(observed), stderr="",
+                                          timed_out=False, stdout_truncated=False, stderr_truncated=False)
+                with patch.object(lifecycle, "run_process", return_value=process) as run:
+                    result = lifecycle.inspect_image(image_id, image_id)
+                run.assert_called_once_with(
+                    ["docker", "image", "inspect", "--format", lifecycle.IMAGE_FORMAT, image_id],
+                    timeout_seconds=10)
+                self.assertEqual("matched", result["state"])
+                self.assertEqual(image_id, result["observed_image_id"])
+                self.assertEqual(revision, result["source_revision"])
+                self.assertEqual(digests[:32], result["registry_digests"])
+                self.assertEqual("linux", result["os"])
+                self.assertEqual("amd64", result["architecture"])
+
+    def test_mocked_mismatches_and_digest_membership_are_preserved(self):
+        image_id, other_id = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+        digest_reference = "registry.example/manual@sha256:" + "d" * 64
+        cases = (
+            (other_id, "", [], "mismatch"),
+            ("unaltraweb-manual-pdf:dev", other_id, [], "mismatch"),
+            (digest_reference, image_id, [], "mismatch"),
+            (digest_reference, image_id, [digest_reference], "matched"),
+        )
+        for reference, expected_id, digests, state in cases:
+            with self.subTest(reference=reference, expected_id=expected_id, digests=digests):
+                observed = {"id": image_id, "repo_digests": digests, "source_revision": None,
+                            "os": "linux", "architecture": "amd64"}
+                process = SimpleNamespace(returncode=0, stdout=json.dumps(observed), stderr="",
+                                          timed_out=False, stdout_truncated=False, stderr_truncated=False)
+                with patch.object(lifecycle, "run_process", return_value=process):
+                    result = lifecycle.inspect_image(reference, expected_id)
+                self.assertEqual(state, result["state"])
+                self.assertEqual(image_id, result["observed_image_id"])
+
+    def test_mocked_observation_errors_remain_unknown(self):
+        image_id = "sha256:" + "a" * 64
+        base = dict(returncode=0, stdout=json.dumps({"id": image_id}), stderr="",
+                    timed_out=False, stdout_truncated=False, stderr_truncated=False)
+        failures = (
+            {"returncode": 1, "stdout": "\n",
+             "stderr": 'template parsing error: <.Config.Labels>: map has no entry for key "Labels"\n'},
+            {"returncode": 124, "timed_out": True},
+            {"stdout_truncated": True},
+            {"stderr_truncated": True},
+            {"stdout": "not JSON"},
+            {"stdout": "[]"},
+            {"stdout": json.dumps({"id": "sha256:" + "A" * 64})},
+            {"stdout": json.dumps({"id": None})},
+        )
+        for failure in failures:
+            with self.subTest(failure=failure):
+                process = SimpleNamespace(**{**base, **failure})
+                with patch.object(lifecycle, "run_process", return_value=process):
+                    result = lifecycle.inspect_image(image_id)
+                self.assertEqual("unknown", result["state"])
+                self.assertIsNone(result["observed_image_id"])
+        with patch.object(lifecycle, "run_process", side_effect=OSError("HOST mocked launch failure")):
+            result = lifecycle.inspect_image(image_id)
+        self.assertEqual("unknown", result["state"])
+        self.assertIsNone(result["observed_image_id"])
+
+    def test_mocked_missing_image_is_distinct_from_observation_error(self):
+        image_id = "sha256:" + "a" * 64
+        for message in ("No such image: " + image_id, "No such object: " + image_id):
+            with self.subTest(message=message):
+                process = SimpleNamespace(returncode=1, stdout="", stderr=message,
+                                          timed_out=False, stdout_truncated=False, stderr_truncated=False)
+                with patch.object(lifecycle, "run_process", return_value=process):
+                    result = lifecycle.inspect_image(image_id)
+                self.assertEqual("missing", result["state"])
+                self.assertIsNone(result["observed_image_id"])
+
+    def test_invalid_identity_requests_never_launch_observation(self):
+        image_id = "sha256:" + "a" * 64
+        for reference, expected_id in (("bad reference", ""),
+                                       ("registry.example/manual@not-a-digest", ""),
+                                       (image_id, "sha256:" + "A" * 64)):
+            with self.subTest(reference=reference, expected_id=expected_id):
+                with patch.object(lifecycle, "run_process") as run:
+                    with self.assertRaises(ValueError):
+                        lifecycle.inspect_image(reference, expected_id)
+                run.assert_not_called()
 
 
 class SessionLifecycleTests(unittest.TestCase):
