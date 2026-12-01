@@ -100,6 +100,9 @@ def _manual_builder(factory: Path):
 
 def practice_metadata(manual, project: Path, config: dict[str, Any], front: dict[str, Any],
                       source: str, language: str, audience: str, version: str) -> dict[str, Any]:
+    title_only = front.get("practice_title_only", False)
+    if type(title_only) is not bool:
+        raise ValueError("practice_title_only must be a boolean")
     # Metadata normalization is shared with the manual. Validate/copy the actual
     # selected logos separately through the descriptor-relative snapshot reader.
     normalized_config = copy.deepcopy(config)
@@ -130,7 +133,27 @@ def practice_metadata(manual, project: Path, config: dict[str, Any], front: dict
     })
     if re.sub(r"\s+", "", metadata["series"]).casefold() == "dosquartsdedocs":
         metadata["series"] = "dosquartsdedocs"
+    if title_only:
+        metadata["practice-title-only"] = True
     return metadata
+
+
+def practice_title_in_body(markdown: str, metadata: dict[str, Any]) -> bool:
+    """Keep one authored opening H1; the wrapper must not print it again."""
+    if metadata.get("practice-title-only") is not True:
+        return False
+    tokens = MarkdownIt().parse(markdown)
+    headings = [index for index, token in enumerate(tokens)
+                if token.type == "heading_open" and token.tag == "h1" and token.level == 0]
+    if not headings:
+        return False
+    inline = tokens[1] if len(tokens) > 1 else None
+    title = metadata["title"].strip()
+    if (headings != [0] or inline is None or inline.type != "inline"
+            or inline.content != title or not inline.children
+            or len(inline.children) != 1 or inline.children[0].type != "text"):
+        raise ValueError("Title-only readings allow one plain opening H1 matching title; use H2 or deeper for sections")
+    return True
 
 
 def practice_template(manual_template: str, wrapper: str) -> str:
@@ -351,6 +374,8 @@ def prepare(project: Path, factory: Path, source: str, version: str, image_id: s
         front = yaml_mapping(match.group(1)) if match else {}
         markdown = text[match.end():] if match else text
         metadata = practice_metadata(manual, project, config, front, source, language, audience, version)
+        if practice_title_in_body(markdown, metadata):
+            metadata["practice-title-in-body"] = True
         identity = private_practice_identity(config, source) or {}
         resolver = ReadingResources(reader, source, [*identity.get("bindings", []), *(bindings or [])], portable_targets, products, restricted)
 

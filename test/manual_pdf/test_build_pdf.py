@@ -137,6 +137,14 @@ class ManualPdfBuilderTests(unittest.TestCase):
         self.assertNotIn("$highlighting-macros$", template)
         self.assertIn(r"\renewcommand{\texttt}[1]", template)
 
+    def test_template_disables_babel_shorthands_before_literal_code(self) -> None:
+        template = TEMPLATE_PATH.read_text(encoding="utf-8")
+
+        babel = r"\usepackage[shorthands=off,$babel-lang$]{babel}"
+        self.assertEqual(1, template.count(babel))
+        self.assertNotIn(r"\usepackage[$babel-lang$]{babel}", template)
+        self.assertLess(template.index(babel), template.index(r"\renewcommand{\texttt}"))
+
     def test_template_renders_breakable_code_and_plain_verbatim_panels(self) -> None:
         template = TEMPLATE_PATH.read_text(encoding="utf-8")
 

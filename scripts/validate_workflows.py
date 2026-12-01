@@ -249,10 +249,11 @@ def ci_scope_errors(workflow: dict[str, Any] | None) -> list[str]:
     for job_name, job in jobs.items():
         expected_keys = {"name", "runs-on", "timeout-minutes", "steps"}
         if job_name == "python":
-            expected_keys.add("strategy")
+            expected_keys.update({"strategy", "permissions"})
         elif job_name == "docker":
             expected_keys.add("needs")
-        if set(job) != expected_keys:
+        if (set(job) != expected_keys
+                or (job_name == "python" and job.get("permissions") != {"contents": "read", "actions": "read"})):
             errors.append(prefix + f"{job_name}: job boundary cannot skip checks or add authority")
         steps = job.get("steps", [])
         if not isinstance(steps, list) or any(not isinstance(step, dict) for step in steps):
@@ -266,6 +267,39 @@ def ci_scope_errors(workflow: dict[str, Any] | None) -> list[str]:
             expected_if = "${{ matrix.python-version == '3.13' }}" if job_name == "python" and step.get("name") in synthetic else None
             if step.get("if") != expected_if or "continue-on-error" in step:
                 errors.append(prefix + f"{job_name}: step conditions and failure handling must remain unchanged")
+    synthetic_if = "${{ matrix.python-version == '3.13' }}"
+    expected_synthetic = [
+        {"name": "Prepare synthetic native candidate for Actions v4", "id": "synthetic",
+         "if": synthetic_if,
+         "run": 'python scripts/test_candidate_transfer.py prepare --path "$RUNNER_TEMP/synthetic-release-transfer"'},
+        {"name": "Upload synthetic native candidate", "id": "synthetic_upload", "if": synthetic_if,
+         "uses": f"actions/upload-artifact@{REVIEWED_ACTIONS['actions/upload-artifact']}",
+         "with": {
+             "name": "synthetic-native-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}",
+             "path": "${{ runner.temp }}/synthetic-release-transfer",
+             "if-no-files-found": "error", "retention-days": 1, "overwrite": False,
+         }},
+        {"name": "Read back synthetic native candidate by exact ID", "if": synthetic_if,
+         "uses": f"actions/download-artifact@{REVIEWED_ACTIONS['actions/download-artifact']}",
+         "with": {
+             "artifact-ids": "${{ steps.synthetic_upload.outputs.artifact-id }}",
+             "github-token": "${{ github.token }}",
+             "repository": "${{ github.repository }}",
+             "run-id": "${{ github.run_id }}",
+             "merge-multiple": True,
+             "path": "${{ runner.temp }}/synthetic-release-readback",
+         }},
+        {"name": "Verify real Actions v4 native candidate bytes", "if": synthetic_if,
+         "env": {"TRANSFER_SHA256": "${{ steps.synthetic.outputs.sha256 }}"},
+         "run": 'python scripts/test_candidate_transfer.py verify --path "$RUNNER_TEMP/synthetic-release-readback" --sha256 "$TRANSFER_SHA256"'},
+    ]
+    python_steps = jobs.get("python", {}).get("steps", [])
+    actual_synthetic = [
+        step for step in python_steps if isinstance(step, dict) and step.get("name") in synthetic
+    ] if isinstance(python_steps, list) else []
+    if (actual_synthetic != expected_synthetic
+            or json.dumps(actual_synthetic, sort_keys=True) != json.dumps(expected_synthetic, sort_keys=True)):
+        errors.append(prefix + "synthetic native controls must retain exact authenticated ID readback, retention and byte verification")
     return errors
 
 

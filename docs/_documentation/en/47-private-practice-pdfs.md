@@ -17,7 +17,53 @@ The `manual_practice_pdf_build` tool creates a private A4-landscape reading from
 one Markdown source. It uses the manual's typography and site metadata, including
 the course name, degree, instructors and configured logos. The first page includes
 the course codes in parentheses beside the subject and the practice version.
-The academic year is omitted. Logos appear only on the first page.
+The academic year is omitted. Logos appear only on the first page. This default
+layout is unchanged unless an individual reading selects title-only mode.
+
+## A title without a metadata banner
+
+For a reading whose only opening title should be “Llegiu-me”, select the layout
+in that document's front matter:
+
+```yaml
+title: Llegiu-me
+short_title: Llegiu-me
+practice_title_only: true
+```
+
+`practice_title_only` is optional and must be a YAML boolean, not a quoted
+string or a number. Absent or `false` preserves the default layout. When `true`,
+the authored title appears once before the body, without the series, audience,
+course, codes, degrees, institution, author, logos or version banner. Running
+headers and the version/language footer are omitted; page numbering and a
+discreet draft-status footer remain.
+
+This is a per-reading presentation choice, not a global metadata override:
+shared course metadata remains unchanged internally. Keep any pedagogically
+useful course context in the body rather than inventing a subtitle. The practice
+wrapper and front matter participate in the existing input fingerprint; changed
+readings retain a separate run without replacing an earlier PDF. This layout
+does not require a full-manual build or a new worker image.
+
+An editable Markdown reading may also begin with the same plain H1:
+
+```markdown
+# Llegiu-me
+
+## Open the project
+```
+
+In title-only mode, one matching opening H1 owns the visible title: the wrapper
+does not print a second copy. The body, heading and internal anchors remain
+unchanged. Without an H1, the wrapper prints the front-matter title once.
+Use H2 or deeper for sections; a different, repeated or non-opening top-level
+H1 is refused rather than silently removed. Formatted H1 titles are not
+supported in this mode. Headings are unnumbered in title-only mode, so neither
+the main title nor its sections acquire a numeric prefix. The default layout
+and numbering remain unchanged when the flag is absent or false.
+
+Keep appropriate teaching attribution in the reading body; hiding the banner
+does not remove the internal author or course metadata.
 
 ## Prepare a reading
 
