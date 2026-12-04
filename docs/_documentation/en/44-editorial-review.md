@@ -61,6 +61,27 @@ Supported genres are `prose`, `bio`, `news`, `chapter`, `procedure`, `reference`
 voice by default. Explicit `quote` and `example` pieces do not receive mechanical
 prose findings; use them only for genuinely quoted or illustrative material.
 
+## Reader, Medium, Distribution And Approval
+
+Review the reader's task separately from the medium, access conditions, and
+approval. A private PDF may be a learner guide; a public technical reference may
+serve maintainers. Neither privacy nor successful compilation determines the
+appropriate prose or grants approval to distribute it.
+
+Learner material develops knowledge, questions, exercises, understandable
+procedures, sources, limitations, and academic checks. Teacher material supports
+session preparation, demonstrations, alternatives, discussion, anticipated errors,
+orientative answers, and coordination between teachers. Tool and manual
+development records belong in separate maintainer documentation or retained
+evidence, not in teaching tasks or a teacher guide by default.
+
+Preserve useful technical content, including territorial keys, formulas, coordinate
+reference systems, and data-processing code. Explain a check's purpose and how to
+interpret its result instead of removing it with the editing history. Scientific
+uncertainty and data limitations belong in the explanation; unresolved authoring
+questions belong outside it. Use the existing review passes to judge audience fit.
+This is editorial guidance, not a new mechanical rule or universal publication gate.
+
 ## Local Preferences
 
 Keep approved audience, voice, terminology and evidence guidance in
@@ -163,6 +184,12 @@ fields include titles, descriptions, excerpts, summaries, biographies, captions
 and alternative text, including `_ca`, `_es` and `_en` variants. Non-public
 workflow front matter is not prose. Excluded sources, `published: false` and
 other-profile content are skipped.
+
+Private practice readings remain outside the default public corpus. For a
+supported canonical reading path or an explicit configured reading mapping, select
+that exact source with `prose_check(target=...)` and `editorial_review_prepare`.
+The original path and anchors are retained; targeted review does not publish or
+approve the reading. Review learner and teacher sources separately.
 
 Code, comments, math, Liquid and quoted text are kept out of mechanical prose
 diagnostics. Metadata anchors use a field pointer and line `0`; body fragments

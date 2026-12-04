@@ -7,6 +7,14 @@ description: Use when drafting, revising, or auditing unaltremanual course-manua
 
 Before drafting, read the site's local `AGENTS.md`, `manual_authoring_capabilities`, and, when present, `context/writing-profile.md`. Treat local files as the source of truth for voice, terminology, teaching constraints, language policy, and approval workflow; treat the capability catalogue as the source of truth for component syntax and web/PDF support.
 
+Read `web://manual-authoring-components` for audience and activity/guide choices.
+Separate learner-facing knowledge, questions, procedures, sources, limitations,
+and academic checks from teaching-team preparation and from development evidence.
+Do not infer audience or approval from format or distribution. Keep useful keys,
+formulas, CRS, and data-processing code with explanations; keep execution history
+outside lessons. Use teacher companions when they add preparation or coordination
+value, and follow the legitimate voice of the local profile and genre.
+
 Write manuals as teaching texts, not as landing pages or executive summaries. Prefer connected explanatory paragraphs that help a student understand why a concept, dataset, tool operation, or assessment criterion matters. Use bullet lists for procedural steps, rubrics, inventories, or short checks, but do not let bullets replace the conceptual development of a section.
 
 Develop paragraphs with an argument rather than a sequence of assertions. When appropriate, move from topic or reader goal to problem or question, arguments with evidence or examples, discussion of meaning or limits, and a concrete closure or transition. Do not force every move into every paragraph: assign one primary job, improve logic before sentence style, and introduce an example only after its purpose is clear.

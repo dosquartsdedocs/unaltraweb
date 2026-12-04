@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import re
 import subprocess
+import unicodedata
 from urllib.parse import unquote, urlsplit
 
 SOURCE = Path("/source")
@@ -13,6 +14,17 @@ MARKDOWN = "markdown+fenced_divs+pipe_tables+link_attributes-raw_tex-raw_html"
 
 def run(command, log):
     subprocess.run(command, cwd=OUTPUT, check=True, stdout=log, stderr=subprocess.STDOUT)
+
+
+def reading_link_key(href):
+    """Compare fragment encodings without changing the authorised resource."""
+    if not isinstance(href, str):
+        raise ValueError("Reading link must be text")
+    resource, separator, fragment = href.partition("#")
+    fragment = unquote(fragment, encoding="utf-8", errors="strict")
+    if any(unicodedata.category(char).startswith("C") for char in href + fragment):
+        raise ValueError("Reading link contains control characters")
+    return resource, separator, fragment
 
 
 def effective_source(request, log):
@@ -27,7 +39,12 @@ def effective_source(request, log):
         raise ValueError("Portable link context exceeds its bound")
     links = json.loads(raw)
     assert links["kind"] == "unaltraweb-practice-reading-links" and links["schema_version"] == 1
-    mapping = {entry["href"]: entry["target"] for entry in links["links"]}
+    mapping = {}
+    for entry in links["links"]:
+        key = reading_link_key(entry["href"])
+        if key in mapping and mapping[key] != entry["target"]:
+            raise ValueError("Equivalent reading links have conflicting authorised targets")
+        mapping[key] = entry["target"]
     run(["pandoc", str(SOURCE / "source.md"), "--from="+MARKDOWN, "--to=json", "--output=source.parsed.json"], log)
     parsed = OUTPUT / "source.parsed.json"
     if parsed.stat().st_size > 16*1024*1024:
@@ -44,8 +61,9 @@ def effective_source(request, log):
                 target = value["c"][-1]
                 href = target[0]
                 uri = urlsplit(href)
-                if href in mapping:
-                    target[0] = mapping[href]
+                key = reading_link_key(href)
+                if key in mapping:
+                    target[0] = mapping[key]
                     applied.append({"source_href": href, "target_href": target[0]})
                 elif not href.startswith("#") and uri.scheme.lower() not in {"https", "http", "mailto"}:
                     raise ValueError("Pandoc found a local/unsupported reading link without an authorised portable mapping: " + href)

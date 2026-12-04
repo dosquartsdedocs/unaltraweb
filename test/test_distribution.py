@@ -210,6 +210,51 @@ class DistributionTests(unittest.TestCase):
             record["producer_sha"] = "1" * 40
         self.assertTrue(distribution_validator.selected_deployment_errors(contract, workflow, wrong_source))
 
+    def test_selected_external_workflow_checks_exact_condition_and_surrounding_controls(self) -> None:
+        from scripts.validate_workflows import load_workflow
+        root = Path(__file__).resolve().parents[1]
+        workflow = load_workflow(root / ".github/workflows/site-deploy.yml")
+        contract = distribution_contract()
+        self.assertEqual(distribution_validator.selected_deployment_errors(contract, workflow, contract), [])
+        for mutation in ("missing-if", "false-if", "always-if", "changed-run", "extra-gate-field",
+                         "missing-readback", "missing-mode-input"):
+            with self.subTest(mutation=mutation):
+                changed = copy.deepcopy(workflow)
+                steps = changed["jobs"]["build"]["steps"]
+                step = next(row for row in steps if row.get("name") == "Verify manual PDF image provenance")
+                if mutation == "missing-if":
+                    del step["if"]
+                elif mutation in {"false-if", "always-if"}:
+                    step["if"] = "${{ false }}" if mutation == "false-if" else "${{ always() }}"
+                elif mutation == "changed-run":
+                    step["run"] += "\ntrue\n"
+                elif mutation == "extra-gate-field":
+                    step["continue-on-error"] = True
+                elif mutation == "missing-readback":
+                    selected = next(row for row in steps if row.get("name") == "Verify external manual downloads before Pages")
+                    selected["run"] = selected["run"].replace("--verify-public", "")
+                else:
+                    del changed["on"]["workflow_call"]["inputs"]["manual-pdf-delivery"]
+                self.assertTrue(distribution_validator.selected_deployment_errors(contract, changed, contract))
+
+    def test_selected_legacy_provenance_keeps_its_literal_complete_gate(self) -> None:
+        from scripts.validate_workflows import load_workflow_text
+        root = Path(__file__).resolve().parents[1]
+        old = "5d3f6190320b3bc28377eb6cc99e640e77d0bf45"
+        workflow = load_workflow_text(subprocess.check_output(
+            ["git", "show", old + ":.github/workflows/site-deploy.yml"], cwd=root, text=True))
+        provider = json.loads(subprocess.check_output(
+            ["git", "show", old + ":src/unaltraweb_mcp/component-contract.json"], cwd=root, text=True))
+        contract = distribution_contract()
+        self.assertEqual(distribution_validator.selected_deployment_errors(contract, workflow, provider), [])
+        for condition in ("${{ false }}", "${{ inputs.manual-pdf-delivery == 'local-build' }}"):
+            with self.subTest(condition=condition):
+                changed = copy.deepcopy(workflow)
+                step = next(row for row in changed["jobs"]["build"]["steps"]
+                            if row.get("name") == "Verify manual PDF image provenance")
+                step["if"] = condition
+                self.assertTrue(distribution_validator.selected_deployment_errors(contract, changed, provider))
+
     def test_publish_preflight_reuses_only_digest_pinned_released_pdf(self) -> None:
         contract = distribution_contract()
         contract["wheel_contract"]["factory_required_mcp"].remove("manual-practice-compose")  # Legacy release gate under test.

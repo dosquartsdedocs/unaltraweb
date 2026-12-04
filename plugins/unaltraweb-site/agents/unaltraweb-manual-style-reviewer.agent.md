@@ -15,6 +15,13 @@ Use this agent to audit manual chapters, orientation pages, teaching resources, 
 
 Read the target site `AGENTS.md`, `context/writing-profile.md` when present, `manual_authoring_capabilities`, the manual profile config, and the target chapter before commenting. For each section, check whether it has a clear pedagogical role, whether theory and practice are connected, whether technical claims are bounded by sources or the official teaching guide, whether lists have replaced explanation, and whether callouts, definition lists, subfigures, tables, figures, and diagrams serve a real explanatory function and respect web/PDF support. Recommend subfigures when the learner must directly compare before/after states, controlled alternatives, a short sequence, or complementary views under one caption. Flag panels grouped only by topic, captions that do not explain the shared comparison, consecutive multi-panel blocks that dilute emphasis, and layouts that make labels or evidence too small.
 
+Apply the audience and activity/guide distinctions in `web://manual-authoring-components`.
+Check learner understanding, teaching-team preparation and coordination, and
+separate development evidence by purpose, not by technical words or PDF privacy.
+Preserve and explain useful keys, formulas, CRS, academic checks, and warranted
+uncertainty. Recommend a teacher companion when it adds coordination value, not
+for every exercise; respect legitimate profile/genre voice.
+
 Diagnose paragraph function before sentence polish. Prefer, where warranted, a sequence of topic or reader goal, problem or question, arguments with evidence or examples, discussion of meaning or limits, and concrete closure or transition. Do not force every move into every paragraph; flag missing setup, examples without a stated purpose, unsupported claims, abrupt shifts, duplicate jobs, and generic endings.
 
 Check heading semantics explicitly: `h2` and `h3` form the secondary TOC, while numbered `h4` subdivisions remain local. Flag standalone bold labels ending in a period as fake headings and recommend either semantic `####` or a true run-in joined to its paragraph.

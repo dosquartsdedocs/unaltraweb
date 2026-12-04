@@ -334,14 +334,8 @@ class SiteManagementQualityTests(unittest.TestCase):
         self.assertEqual((conflict_site / "Gemfile").read_bytes(), gemfile_before)
 
     def prepare_reviewed_workflow_hotfix(self):
-        replacements = site_tools._common_scaffold_replacements()
-        replacements.update(
-            CORE_SHA="02af70001bf8085af860fd57f8d7e75ec96a89c7",
-            SITE_DEPLOY_WORKFLOW_SHA="02af70001bf8085af860fd57f8d7e75ec96a89c7",
-            MANUAL_PDF_IMAGE="ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:9e0b3a45753c170b795e9a9d6df61580085c113436beac5bf6c8de69b6562097",
-            VEGAVISUALS_SHA="68c0b231402ae9485cc34ce530dc5239cb0ec194",
-        )
-        old = site_tools._render_scaffold_template(site_tools._scaffold_root() / "common/.github/workflows/deploy.yml.tmpl", replacements)
+        # This is the exact historical caller, not today's scaffold with old pins.
+        old = (Path(__file__).parent / "fixtures/deploy-provenance-86-before.yml").read_bytes()
         self.assertEqual(hashlib.sha256(old).hexdigest(), "a789870542614d5817d30ea4328c7d1ad38d27443c009c68a48ad5aaa3106b8e")
         changed = old.replace(b"02af70001bf8085af860fd57f8d7e75ec96a89c7", b"0845277b9ddd7c7b5bdcf5d6459846a1958970f3")
         self.assertEqual(hashlib.sha256(changed).hexdigest(), "c632a548d0782867be20a2a52fe03469cf63066b7364bace77fd54a226cb3b18")
@@ -383,6 +377,35 @@ class SiteManagementQualityTests(unittest.TestCase):
             withdrawn = site_tools.scaffold_sync(self.project)
         self.assertNotEqual(reviewed["plan_sha256"], withdrawn["plan_sha256"])
         self.assertFalse(withdrawn["ok"])
+
+    def test_historical_hotfix_fixture_does_not_render_the_current_scaffold(self) -> None:
+        fixture = Path(__file__).parent / "fixtures/deploy-provenance-86-before.yml"
+        original = fixture.read_bytes()
+        with patch("unaltraweb_mcp.site_tools._render_scaffold_template",
+                   side_effect=AssertionError("Do not reconstruct history from the current scaffold")):
+            target = self.prepare_reviewed_workflow_hotfix()
+        self.assertEqual(hashlib.sha256(target.read_bytes()).hexdigest(),
+                         "c632a548d0782867be20a2a52fe03469cf63066b7364bace77fd54a226cb3b18")
+        self.assertEqual(fixture.read_bytes(), original)
+        manifest = json.loads((self.project / site_tools.SCAFFOLD_MANIFEST_PATH).read_text())
+        self.assertEqual(manifest["files"][".github/workflows/deploy.yml"],
+                         "a789870542614d5817d30ea4328c7d1ad38d27443c009c68a48ad5aaa3106b8e")
+
+    def test_historical_hotfix_fixture_tampering_refuses_before_mutation(self) -> None:
+        fixture = Path(__file__).parent / "fixtures/deploy-provenance-86-before.yml"
+        target = self.project / ".github/workflows/deploy.yml"
+        manifest = self.project / site_tools.SCAFFOLD_MANIFEST_PATH
+        before = (target.read_bytes(), manifest.read_bytes())
+        original_read = Path.read_bytes
+
+        def altered(path):
+            value = original_read(path)
+            return value + b"# not the historical caller\n" if path == fixture else value
+
+        with patch.object(Path, "read_bytes", altered):
+            with self.assertRaises(AssertionError):
+                self.prepare_reviewed_workflow_hotfix()
+        self.assertEqual((target.read_bytes(), manifest.read_bytes()), before)
 
     def test_scaffold_sync_rejects_manual_output_config_races_before_any_managed_write(self) -> None:
         replacements = [

@@ -43,6 +43,11 @@ on:
         required: false
         type: boolean
         default: true
+      manual-pdf-delivery:
+        description: local-build or receipt-bound external manual PDFs; external requires both PDF build flags false.
+        required: false
+        type: string
+        default: "local-build"
       manual-pdf-image:
         description: Digest-pinned unaltraweb manual PDF worker image.
         required: true
@@ -97,6 +102,9 @@ jobs:
       MANUAL_PDF_IMAGE: ${{ inputs.manual-pdf-image }}
       TZ: UTC
       UNALTRAWEB_MANUAL_RELEASE_SELECTOR: latest
+      MANUAL_PDF_DELIVERY: ${{ inputs.manual-pdf-delivery }}
+      CHECK_MANUAL_PDF: ${{ inputs.check-manual-pdf }}
+      SYNC_MANUAL_PDF: ${{ inputs.sync-manual-pdf }}
     steps:
       - name: Validate latest publication source
         env:
@@ -116,6 +124,16 @@ jobs:
             echo "manual-pdf-image must be the reviewed GHCR image pinned by digest." >&2
             exit 1
           fi
+          case "$MANUAL_PDF_DELIVERY" in
+            local-build) ;;
+            external)
+              if [[ "$CHECK_MANUAL_PDF" != "false" || "$SYNC_MANUAL_PDF" != "false" ]]; then
+                echo "External manuals forbid PDF build/check/sync in Pages." >&2
+                exit 1
+              fi
+              ;;
+            *) echo "Unknown manual PDF delivery mode." >&2; exit 1 ;;
+          esac
 
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -123,6 +141,7 @@ jobs:
           persist-credentials: false
 
       - name: Verify manual PDF image provenance
+        if: ${{ inputs.manual-pdf-delivery == 'local-build' }}
         env:
           WORKFLOW_REPOSITORY: ${{ job.workflow_repository }}
           WORKFLOW_SHA: ${{ job.workflow_sha }}
@@ -338,6 +357,25 @@ jobs:
           core_dir="$(bundle exec ruby -e 'spec = Gem::Specification.find_by_name("unaltraweb"); print spec.full_gem_path')"
           python "$core_dir/scripts/editorial_check.py" --project "$GITHUB_WORKSPACE"
 
+      - name: Checkout provider-owned external manual delivery
+        if: ${{ inputs.manual-pdf-delivery == 'external' }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .unaltraweb-delivery-core
+          persist-credentials: false
+
+      - name: Verify external manual downloads before Pages
+        if: ${{ inputs.manual-pdf-delivery == 'external' }}
+        env:
+          WORKFLOW_SHA: ${{ job.workflow_sha }}
+        run: |
+          test "$(git -C .unaltraweb-delivery-core rev-parse HEAD)" = "$WORKFLOW_SHA"
+          mv .unaltraweb-delivery-core "$RUNNER_TEMP/unaltraweb-delivery-core"
+          python -m pip install PyYAML==6.0.2 'requests>=2.32,<3'
+          PYTHONPATH="$RUNNER_TEMP/unaltraweb-delivery-core/src" python -m unaltraweb_mcp.manual_downloads --project "$GITHUB_WORKSPACE" --expected-mode external --verify-public
+
       - name: Inspect image backgrounds
         run: |
           python -m pip install 'Pillow>=10.4,<13' 'CairoSVG>=2.7,<3'
@@ -362,6 +400,13 @@ jobs:
           core_dir="$(bundle exec ruby -e 'spec = Gem::Specification.find_by_name("unaltraweb"); print spec.full_gem_path')"
           python "$core_dir/scripts/editorial_check.py" --project "$GITHUB_WORKSPACE" --output-folder "$OUTPUT_FOLDER"
           python "$core_dir/scripts/image_background_check.py" --project "$GITHUB_WORKSPACE" --output-folder "$OUTPUT_FOLDER"
+
+      - name: Audit external manual buttons and exclude heavy PDFs
+        if: ${{ inputs.manual-pdf-delivery == 'external' }}
+        env:
+          OUTPUT_FOLDER: ${{ inputs.output-folder }}
+        run: |
+          PYTHONPATH="$RUNNER_TEMP/unaltraweb-delivery-core/src" python -m unaltraweb_mcp.manual_downloads --project "$GITHUB_WORKSPACE" --expected-mode external --output-folder "$OUTPUT_FOLDER"
 
       - name: Setup Pages
         uses: actions/configure-pages@983d7736d9b0ae728b81ab479565c72886d7745b # v5

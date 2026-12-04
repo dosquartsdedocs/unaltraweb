@@ -1,4 +1,4 @@
-"""Closed practice artifacts, routed individually to GitHub Releases or S3/S4.
+"""Closed native artifacts, routed individually to GitHub Releases or S3/S4.
 
 Adopts gaContExt product/publication v1. Destination selection is outside product
 identity. Native practice receipts remain private; only selected output bytes
@@ -28,6 +28,11 @@ HASH = re.compile(r"[0-9a-f]{64}\Z")
 MAX_FILE = 2 * 1024**3 - 1
 STORAGE_PROFILES = {"anonymous-delivery-v1", "authenticated-private-v1"}
 DELIVERY_LAYOUTS = {"named-v1", "files-v1"}
+MANUAL_SOURCES = {"manual-pdf-v1", "manual-pdf-export-v1", "manual-pdf-observed-v1"}
+MANUAL_RECEIPTS = {
+    "unaltraweb-manual-pdf-v1": "unaltraweb.manual-pdf-artifact-receipt",
+    "unaltraweb-observed-manual-pdf-v1": "unaltraweb.observed-manual-pdf-artifact-receipt",
+}
 
 
 class ArtifactPolicyError(ValueError):
@@ -142,7 +147,7 @@ def load(project, config, expected):
         sha, _, raw = workspace.read(config, 1024**2, collect=True)
         require(isinstance(expected, str) and HASH.fullmatch(expected) and sha == expected, "Artifact routing differs from its reviewed SHA-256")
         value = strict_json(raw.decode())
-        require(isinstance(value, dict) and type(value.get("schema_version")) is int and value["schema_version"] in {1, 2, 3},
+        require(isinstance(value, dict) and type(value.get("schema_version")) is int and value["schema_version"] in {1, 2, 3, 4},
                 "Unsupported practice artifact routing version")
         version = value["schema_version"]
         require(set(value) == {"kind", "schema_version", "publication", "artifacts"} | ({"consumer_repository"} if version >= 2 else set())
@@ -156,7 +161,9 @@ def load(project, config, expected):
         for name, route in value["artifacts"].items():
             require(TOKEN.fullmatch(name), "Invalid logical artifact ID")
             require(isinstance(route, dict) and set(route) == {"target", "audience", "receipt", "receipt_sha256", "format"}
-                    | ({"storage_profile"} if version >= 2 else set()) | ({"delivery_layout"} if version == 3 else set()), "Unknown artifact routing fields")
+                    | ({"storage_profile"} if version >= 2 else set()) | ({"delivery_layout"} if version >= 3 else set())
+                    | ({"source_kind"} if version == 4 else set()), "Unknown artifact routing fields")
+            require(version != 4 or route["source_kind"] in {"practice-edition-v1"} | MANUAL_SOURCES, "Unknown artifact source")
             require(route["target"] in value["publication"]["targets"], "Artifact must select one configured target; no fallback")
             target = value["publication"]["targets"][route["target"]]
             profile = route.get("storage_profile", "anonymous-delivery-v1")
@@ -176,6 +183,9 @@ def load(project, config, expected):
             require(route["format"] in {"zip", "pdf"} and isinstance(route["receipt_sha256"], str)
                     and HASH.fullmatch(route["receipt_sha256"]), "Invalid artifact format/receipt pin")
             h.safe_path(route["receipt"])
+            if route.get("source_kind") in MANUAL_SOURCES:
+                require(route["format"] == "pdf" and target["driver"] == "s3",
+                        "Manual PDFs require an independent PDF route to the exact consumer S3 bucket")
         workspace.recheck()
     return value
 
@@ -198,12 +208,17 @@ def plan(project: Path, config: str, sha256: str, artifact: str, *, staged=None,
     from .editorial_sources import yaml_mapping
     with closing(h.Workspace(str(project))) as workspace:
         actual, _, raw = workspace.read(route["receipt"], 1024**2, collect=True)
-        require(actual == route["receipt_sha256"], "Native practice receipt differs from its selected seal")
+        require(actual == route["receipt_sha256"], "Native artifact manifest/receipt differs from its selected seal")
         receipt = strict_json(raw.decode())
         from . import original_archive, retained_intake
         original = isinstance(receipt, dict) and receipt.get("kind") == original_archive.KIND
         retained = isinstance(receipt, dict) and receipt.get("kind") == retained_intake.KIND
-        if original:
+        manual = route.get("source_kind") in MANUAL_SOURCES
+        if manual:
+            from .manual_pdf_artifact import artifact as manual_artifact
+            selected = manual_artifact(workspace, project, route, receipt)
+            who, row, source = None, selected["row"], selected["source"]
+        elif original:
             selected = original_archive.artifact(workspace, project, route["receipt"], route["receipt_sha256"])
             target = selection["publication"]["targets"][route["target"]]
             require(layout == "files-v1" and route["format"] == "zip" and target["driver"] == "s3" and target["visibility"] == "private"
@@ -248,7 +263,9 @@ def plan(project: Path, config: str, sha256: str, artifact: str, *, staged=None,
         workspace.recheck()
     target = selection["publication"]["targets"][route["target"]]
     require(layout != "files-v1" or len((target["prefix"] + "/" + row["path"]).encode()) <= 1024, "Selected-file S3 key exceeds its bound")
-    if original:
+    if manual:
+        metadata = canonical({**selected["metadata"], "artifact_id": artifact})
+    elif original:
         metadata = canonical({"kind": "unaltraweb.original-private-archive", "schema_version": 1, "purpose": "private-archive",
                               "artifact_id": artifact, "archive_id": selected["archive_id"], "classification": selected["classification"],
                               "admission_receipt_sha256": route["receipt_sha256"], **selected["truth"]})
@@ -275,7 +292,7 @@ def plan(project: Path, config: str, sha256: str, artifact: str, *, staged=None,
                 "files": [{"path": row["path"], "bytes": size, "sha256": actual, "role": "output",
                            "media_type": "application/zip" if route["format"] == "zip" else "application/pdf"},
                           {"path": "artifact.json", "bytes": len(metadata), "sha256": digest(metadata), "role": "evidence", "media_type": "application/json"}],
-                "native": {"format": "unaltraweb-original-private-archive-v1" if original else "unaltraweb-retained-private-artifact-v1" if retained else "unaltraweb-practice-artifact-v1", "manifest_sha256": digest(metadata)}}
+                "native": {"format": selected.get("native_format", "unaltraweb-manual-pdf-v1") if manual else "unaltraweb-original-private-archive-v1" if original else "unaltraweb-retained-private-artifact-v1" if retained else "unaltraweb-practice-artifact-v1", "manifest_sha256": digest(metadata)}}
     shape(manifest, "product-publication-v1.schema.json")
     content = canonical(manifest)
     if staged is not None:
@@ -435,7 +452,7 @@ def transfer(project, config, sha256, artifact, staged, manifest_sha256, *, auth
             finally:
                 if attempt:
                     attempt.close()
-    return {"ok": True, "kind": "unaltraweb.practice-artifact-receipt", "schema_version": 1,
+    return {"ok": True, "kind": MANUAL_RECEIPTS.get(prepared["manifest"]["native"]["format"], "unaltraweb.practice-artifact-receipt"), "schema_version": 1,
             "artifact_id": artifact, "project_id": prepared["manifest"]["project_id"], "audience": prepared["manifest"]["audience"],
             "config_sha256": sha256, "manifest_sha256": manifest_sha256, **prepared["publication"],
              "verified": True, "publication_performed": not verify_only and (attempt.mutation_requested if attempt else any(not row["reused"] for row in observations)),
@@ -447,7 +464,7 @@ def transfer(project, config, sha256, artifact, staged, manifest_sha256, *, auth
 def main(argv=None):
     from .retained_intake import RetainedIntakeError
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("plan", "stage", "publish", "verify", "inspect-attempt"))
+    parser.add_argument("operation", choices=("plan", "stage", "publish", "verify", "site-entry", "inspect-attempt"))
     parser.add_argument("--project", type=Path, required=True)
     parser.add_argument("--config", default=CONFIG)
     parser.add_argument("--sha256", help="Reviewed routing configuration SHA-256")
@@ -455,11 +472,15 @@ def main(argv=None):
     parser.add_argument("--stage", help="Project-relative, retained sandbox/artifacts/<id>/<run>")
     parser.add_argument("--manifest-sha256")
     parser.add_argument("--auth-file", type=Path)
+    parser.add_argument("--publication-receipt", help="Exact local transport receipt, never a practice receipt substitute")
+    parser.add_argument("--publication-receipt-sha256")
     parser.add_argument("--attempt", help="Exact private local attempt directory")
     parser.add_argument("--intent-sha256")
     parser.add_argument("--attempt-sha256", help="Retained events SHA-256; local inspection only")
     args = parser.parse_args(argv)
     try:
+        require(args.operation == "site-entry" or not any((args.publication_receipt, args.publication_receipt_sha256)),
+                "Publication-receipt options belong only to site-entry")
         if args.operation == "inspect-attempt":
             require(args.attempt and args.intent_sha256 and args.attempt_sha256 and not any((args.sha256, args.artifact, args.stage, args.manifest_sha256, args.auth_file)),
                     "Local inspection requires the exact attempt directory and both retained hashes, without transfer options")
@@ -467,7 +488,13 @@ def main(argv=None):
             print(json.dumps(result, sort_keys=True))
             return 0
         require(args.sha256 and args.artifact and not any((args.attempt, args.intent_sha256, args.attempt_sha256)), "Artifact operations require explicit config/artifact pins")
-        if args.operation in {"plan", "stage"}:
+        if args.operation == "site-entry":
+            require(args.stage and args.manifest_sha256 and args.publication_receipt and args.publication_receipt_sha256
+                    and not args.auth_file, "site-entry requires the retained stage and exact local publication receipt pins, without credentials")
+            from .manual_downloads import site_entry
+            prepared = plan(args.project, args.config, args.sha256, args.artifact, staged=args.stage, manifest_sha256=args.manifest_sha256)
+            result = site_entry(args.project, prepared, args.publication_receipt, args.publication_receipt_sha256)
+        elif args.operation in {"plan", "stage"}:
             require(not args.auth_file, "Planning/staging does not resolve credentials")
             if args.operation == "stage":
                 require(args.stage and not args.manifest_sha256, "stage requires a new --stage, without an existing manifest pin")

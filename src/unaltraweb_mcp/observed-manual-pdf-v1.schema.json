@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Explicit observed manual PDF selection without native build lineage",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "schema_version", "language", "edition_label", "source_url",
+    "pdf", "observation", "build_commit", "build_receipt"],
+  "properties": {
+    "kind": {"const": "unaltraweb.observed-manual-pdf"},
+    "schema_version": {"type": "integer", "const": 1},
+    "language": {"type": "string", "pattern": "[A-Za-z0-9][A-Za-z0-9_-]{0,31}"},
+    "edition_label": {"type": "string", "minLength": 1, "maxLength": 1000},
+    "source_url": {"type": "string", "minLength": 1, "maxLength": 4096},
+    "pdf": {"$ref": "#/$defs/file"},
+    "observation": {"$ref": "#/$defs/file"},
+    "build_commit": {"const": null},
+    "build_receipt": {"const": null}
+  },
+  "$defs": {
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "bytes", "sha256"],
+      "properties": {
+        "path": {"type": "string", "minLength": 1, "maxLength": 1024},
+        "bytes": {"type": "integer", "minimum": 1, "maximum": 2147483647},
+        "sha256": {"type": "string", "pattern": "[0-9a-f]{64}"}
+      }
+    }
+  }
+}

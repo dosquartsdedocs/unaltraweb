@@ -154,6 +154,7 @@ def reusable_deploy_input_errors(workflow: dict[str, Any]) -> list[str]:
         "vegavisuals-sha": {"required": False, "type": "string", "default": ""},
         "check-manual-pdf": {"required": False, "type": "boolean", "default": False},
         "sync-manual-pdf": {"required": False, "type": "boolean", "default": True},
+        "manual-pdf-delivery": {"required": False, "type": "string", "default": "local-build"},
     }
     errors: list[str] = []
     for name, required_shape in expected.items():
@@ -163,6 +164,51 @@ def reusable_deploy_input_errors(workflow: dict[str, Any]) -> list[str]:
             continue
         if any(actual.get(key) != value for key, value in required_shape.items()):
             errors.append(f"{name} input differs from the reviewed caller interface")
+    return errors
+
+
+def external_manual_delivery_errors(workflow: dict[str, Any]) -> list[str]:
+    """Keep the external route explicit, credential-free and free of PDF builds."""
+    errors = []
+    job = workflow.get("jobs", {}).get("build", {})
+    condition = "${{ inputs.manual-pdf-delivery == 'external' }}"
+    names = [step.get("name") for step in job.get("steps", []) if isinstance(step, dict)]
+    env = job.get("env", {})
+    for key, value in {"MANUAL_PDF_DELIVERY": "${{ inputs.manual-pdf-delivery }}",
+                       "CHECK_MANUAL_PDF": "${{ inputs.check-manual-pdf }}",
+                       "SYNC_MANUAL_PDF": "${{ inputs.sync-manual-pdf }}"}.items():
+        if env.get(key) != value:
+            errors.append("site-deploy.yml: external manual mode/build flags must be explicit inputs")
+    validation = _named_step(job, "Validate latest publication source")
+    gate = str(validation.get("run") or "")
+    if (validation.get("if") is not None or validation.get("continue-on-error")
+            or not all(marker in gate for marker in ('case "$MANUAL_PDF_DELIVERY" in', 'local-build) ;;', "external)",
+                       '"$CHECK_MANUAL_PDF" != "false" || "$SYNC_MANUAL_PDF" != "false"',
+                       '*) echo "Unknown manual PDF delivery mode." >&2; exit 1 ;;'))):
+        errors.append("site-deploy.yml: external manual mode must refuse PDF build/check/sync flags")
+    checkout = _named_step(job, "Checkout provider-owned external manual delivery")
+    if (checkout.get("if") != condition or checkout.get("uses") != "actions/checkout@11d5960a326750d5838078e36cf38b85af677262"
+            or checkout.get("with") != {"repository": "${{ job.workflow_repository }}", "ref": "${{ job.workflow_sha }}",
+                                       "path": ".unaltraweb-delivery-core", "persist-credentials": False}):
+        errors.append("site-deploy.yml: external manual control must use the exact defining provider revision")
+    for name, markers in {
+        "Verify external manual downloads before Pages": (
+            'git -C .unaltraweb-delivery-core rev-parse HEAD', '"$WORKFLOW_SHA"',
+            "unaltraweb_mcp.manual_downloads", "--expected-mode external", "--verify-public"),
+        "Audit external manual buttons and exclude heavy PDFs": (
+            "unaltraweb_mcp.manual_downloads", "--expected-mode external", '--output-folder "$OUTPUT_FOLDER"'),
+    }.items():
+        step = _named_step(job, name)
+        if (step.get("if") != condition or step.get("continue-on-error")
+                or not all(marker in str(step.get("run") or "") for marker in markers)):
+            errors.append("site-deploy.yml: external manual byte/button checks must fail closed")
+    ordering = ["Checkout provider-owned external manual delivery", "Verify external manual downloads before Pages",
+                "Build", "Audit external manual buttons and exclude heavy PDFs", "Upload artifact"]
+    if any(name not in names for name in ordering) or [names.index(name) for name in ordering if name in names] != sorted(names.index(name) for name in ordering if name in names):
+        errors.append("site-deploy.yml: external manual checks must surround build before Pages upload")
+    for step in job.get("steps", []):
+        if isinstance(step, dict) and "docker " in str(step.get("run") or "") and step.get("if") != "${{ inputs.manual-pdf-delivery == 'local-build' }}":
+            errors.append("site-deploy.yml: external delivery must not pull or run a PDF worker")
     return errors
 
 
@@ -1504,10 +1550,12 @@ def validate_workflows(root: Path = WORKFLOW_ROOT) -> list[str]:
         if '[[ "$image_revision" != "$expected_pdf_revision" ]]' not in provenance_text:
             errors.append("site-deploy.yml: PDF worker revision label must be compared with its recorded producer SHA")
         provenance_sha256 = hashlib.sha256(
-            json.dumps(provenance_step, sort_keys=True, separators=(",", ":")).encode()
+            json.dumps({key: value for key, value in provenance_step.items() if key != "if"}, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
-        if provenance_sha256 != DEPLOY_PDF_PROVENANCE_POLICY_SHA256:
+        if (provenance_sha256 != DEPLOY_PDF_PROVENANCE_POLICY_SHA256
+                or provenance_step.get("if") != "${{ inputs.manual-pdf-delivery == 'local-build' }}"):
             errors.append("site-deploy.yml: PDF digest/producer gate differs from the exact reviewed structure")
+        errors.extend(external_manual_delivery_errors(deploy))
         try:
             contract = json.loads((ROOT / "src/unaltraweb_mcp/component-contract.json").read_text())
             records = contract["deployment_contract"]["manual_pdf_workers"]
@@ -1805,6 +1853,7 @@ def validate_workflows(root: Path = WORKFLOW_ROOT) -> list[str]:
             expected_settings = {
                 "reviewed_sha": "${{ inputs.reviewed_sha }}",
                 "manual-pdf-image": integration["manual_pdf_image"],
+                "manual-pdf-delivery": "local-build",
                 "check-manual-pdf": False,
                 "sync-manual-pdf": True,
                 "vegavisuals-sha": integration["vegavisuals_sha"],

@@ -151,6 +151,17 @@ S3 transfers additionally retain private, bounded local intent/observations unde
 failure pointers do not grant retry, recovery or cleanup authority. The existing
 MCP inventory is unchanged by this local evidence mechanism.
 
+Route v4 additionally distinguishes configured native manuals (`manual-pdf-v1`),
+separate retained native exports (`manual-pdf-export-v1`) and explicitly selected
+observed copies (`manual-pdf-observed-v1`). The last uses a versioned request,
+original byte-pinned observation and distinct product/transport kinds; unknown
+build commit/receipt stay null. None rebuilds a PDF or certifies freshness.
+The v4 routing and observed-request schemas are wheel assets, not new MCP tools.
+Finite public PDF exceptions require the separate original `scoped-files-v1`
+engine and v4 host binding through a qualified accessible distribution. These
+Web intakes do not select that dependency, relax private files-v1, or certify
+scoped transfer. See [external manual PDFs](../_documentation/en/54-external-manual-pdfs.md).
+
 The additional public `unaltraweb-retained-intake` CLI/API provides read-only
 `plan` and separately explicit create-only `snapshot` with a reviewed plan digest.
 It admits pinned retained paired outputs to a new private byte/provenance receipt,
@@ -299,6 +310,33 @@ Advanced computation, capture, PDF, and bibliometrics tools delegate to factory-
 Manual PDF preview staging is distinct from publication. `manual_pdf_preview_prepare` is fixed to `latest`, builds stale languages, requires the repository root plus ignored and untracked public destinations, writes its ignored receipt under `.cache/unaltraweb/`, and never commits, pushes, tags, releases, or deploys. It refuses unmanaged existing files and leaves each current generated-equivalent PDF or cover unowned and unchanged. Confirmed publication first writes expected hashes to `.cache/unaltraweb/manual-pdf-publication-intent.json`, then records non-owning file identity at `.cache/unaltraweb/manual-pdf-publication.json`; an interrupted or later preview cycle can replace only matching deployment products without granting cleanup authority over them. `manual_pdf_preview_clean` preserves any staged file that was edited, replaced, mode-changed, tracked, or made non-ignored and retains the receipt when cleanup conflicts. Its dry-run returns `receipt_sha256`; confirmed cleanup must submit that exact digest so a newly prepared generation cannot be deleted under an older review. Receipt-owned files must be cleaned before PDF output is disabled or real publication. The direct MCP sequence is prepare, `build_site`, `preview_start`, human browser/PDF review, cleanup dry-run, and digest-bound confirmed cleanup.
 
 Manual PDF publication is a local workspace operation: it copies reviewed artefacts from `tmp/manual-pdf/` to configured paths such as `assets/pdf/` and `assets/img/`. It never commits, pushes, creates releases, or writes outside the consumer workspace. Use one selector consistently across `manual_pdf_build`, `manual_pdf_publish`, `build_site`, and `manual_release_prepare`. `latest` is the default; stable selectors use `vYYYY.MM(.N)` and require the consumer repository root to be an exact clean Git checkout without nested repositories, submodules, or clean/smudge filters. Stable Jekyll builds run in an MCP image selected by immutable digest, derive `SOURCE_DATE_EPOCH` from the consumer commit, and record both identities in their version-2 candidate manifest. Run `manual_source_quality_check`, `manual_editorial_quality_check`, `manual_pdf_status`, `manual_pdf_preview_prepare`, browser/PDF review, confirmed preview cleanup, and a `manual_pdf_publish` dry-run before calling `manual_pdf_publish(dry_run=false, confirm_publish=true)`. A stable caller additionally submits the SHA-256 of its checked local `tmp/manual-release/<selector>/release-manifest.json`; only the GitHub workflow has tag and release authority.
+
+### Independent manual PDF storage and external Pages delivery
+
+The source API/CLI `unaltraweb_mcp.artifact_publication` also accepts explicit
+route-v4 `source_kind:manual-pdf-v1`, selecting an already-built native manual
+manifest and independent PDF. It reuses the common product/publication/S3/attempt
+contracts, exact consumer repository bucket and private files-v1 transport.
+It does not manufacture a practice receipt, build a PDF, approve teaching material
+or change runtime selections. Versioned route schemas 1–3 remain unchanged.
+
+`artifact_publication site-entry` consumes exact retained product and original
+transport-receipt pins and prints a reviewable website entry without credentials.
+Private entries have no URL. A public entry requires the original anonymous
+GET/byte/header qualification and a separate author decision. The common
+`unaltraweb_mcp.manual_downloads` CLI checks the catalogue and rendered manual-home
+buttons; `--verify-public` explicitly delegates bounded readback to the original
+anonymous transport checker. Ordinary Jekyll rendering performs no remote fetch.
+No new MCP tool/resource is registered by this source-only extension.
+In explicit external mode the existing `manual_pdf_preview_prepare` validates the
+catalogue offline before any worker status/build; it refuses existing receipt-owned
+previews rather than cleaning or overwriting them.
+
+See [external manual PDFs](../_documentation/en/54-external-manual-pdfs.md) for
+the exact route schema, site configuration, workflow input and remaining
+real-site qualification. Source checkout/factory assets are required for native
+manual path resolution; an old connected MCP image does not gain this API by
+changing a source configuration field.
 
 ## New Site Initialization
 

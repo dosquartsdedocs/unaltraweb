@@ -1616,6 +1616,8 @@ def build_language(project: Path, config: dict[str, Any], lang: str) -> dict[str
             f"--resource-path={project}:{staged['build_dir']}",
             f"--output={staged['pdf']}",
         ]
+        if metadata["toc"]:
+            command.append("--toc")
         if bibliography:
             command.extend(["--citeproc", f"--bibliography={staged['bibliography'].with_suffix('.json')}"])
             if csl:

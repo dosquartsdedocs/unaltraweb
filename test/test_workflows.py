@@ -823,7 +823,8 @@ class WorkflowTests(unittest.TestCase):
 
     def test_latest_policy_rejects_disabled_or_unreviewed_pdf_gate(self) -> None:
         for old, new in (
-            ("      - name: Verify manual PDF image provenance\n", "      - name: Verify manual PDF image provenance\n        if: false\n"),
+            ("      - name: Verify manual PDF image provenance\n        if: ${{ inputs.manual-pdf-delivery == 'local-build' }}\n",
+             "      - name: Verify manual PDF image provenance\n        if: false\n"),
             ("      - name: Verify manual PDF image provenance\n", "      - name: Verify manual PDF image provenance\n        continue-on-error: true\n"),
             ('print(selected[sys.argv[1]])', 'print("0" * 40)'),
         ):
@@ -834,6 +835,8 @@ class WorkflowTests(unittest.TestCase):
                 original = path.read_text(encoding="utf-8")
                 self.assertIn(old, original)
                 path.write_text(original.replace(old, new, 1), encoding="utf-8")
+                # Exercise a valid workflow with a disabled gate, not duplicate YAML.
+                self.assertIsInstance(load_workflow(path), dict)
                 with patch("scripts.validate_workflows.ROOT", root):
                     errors = validate_workflows(workflows)
                 self.assertTrue(any("PDF digest/producer gate differs" in error for error in errors), errors)

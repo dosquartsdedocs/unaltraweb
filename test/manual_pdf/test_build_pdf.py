@@ -1227,6 +1227,12 @@ $$
         self.assertEqual(metadata["trailer-id"], fingerprint[:32])
         self.assertIn(r"\special{pdf:trailerid [<$trailer-id$><$trailer-id$>]}", template.read_text(encoding="utf-8"))
 
+    def test_template_checks_toc_changes_before_loading_hyperref(self) -> None:
+        template = manual_pdf.DEFAULT_TEMPLATE.read_text(encoding="utf-8")
+        check = r"\usepackage[starttoc]{rerunfilecheck}"
+        self.assertEqual(template.count(check), 1)
+        self.assertLess(template.index(check), template.index(r"\usepackage{hyperref}"))
+
     @patch.object(manual_pdf, "run_command")
     def test_build_canonicalizes_pdf_before_rendering_cover(self, run_command) -> None:
         write_markdown(
@@ -1249,6 +1255,7 @@ $$
 
         commands = [call.args[0] for call in run_command.call_args_list]
         self.assertEqual([command[0] for command in commands], ["pandoc", "qpdf", "pdftoppm"])
+        self.assertIn("--toc", commands[0])
         self.assertNotIn("--listings", commands[0])
         self.assertIn(f"--lua-filter={manual_pdf.DEFAULT_CODE_BLOCK_FILTER}", commands[0])
         self.assertIn(f"--lua-filter={manual_pdf.DEFAULT_FIGURE_FILTER}", commands[0])
@@ -1258,6 +1265,30 @@ $$
         self.assertIn("--recompress-flate", commands[1])
         paths = manual_pdf.artifact_paths(self.project, self.config, "en")
         self.assertEqual(paths["pdf"].read_bytes(), b"normalized pdf")
+
+    @patch.object(manual_pdf, "run_command")
+    def test_build_keeps_toc_disabled_in_pandoc_options(self, run_command) -> None:
+        self.config["unaltraweb"]["manual"]["pdf"]["toc"] = False
+        write_markdown(
+            self.project / "_chapters/en/chapter.md",
+            {"title": "Chapter", "lang": "en", "content_status": "approved"},
+        )
+
+        def create_outputs(command: list[str], _project: Path) -> None:
+            if command[0] == "pandoc":
+                output = next(Path(argument.split("=", 1)[1]) for argument in command if argument.startswith("--output="))
+                output.write_bytes(b"raw pdf")
+            elif command[0] == "qpdf":
+                Path(command[-1]).write_bytes(b"normalized pdf")
+            elif command[0] == "pdftoppm":
+                Path(f"{command[-1]}.png").write_bytes(b"cover")
+
+        run_command.side_effect = create_outputs
+
+        manual_pdf.build_language(self.project, self.config, "en")
+
+        pandoc_command = next(call.args[0] for call in run_command.call_args_list if call.args[0][0] == "pandoc")
+        self.assertNotIn("--toc", pandoc_command)
 
     def test_missing_translation_does_not_fall_back(self) -> None:
         write_markdown(self.project / "_chapters/en/chapter.md", {"title": "English", "lang": "en", "weight": 10})

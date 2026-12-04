@@ -22,6 +22,7 @@ from html.parser import HTMLParser
 from urllib.parse import unquote, urlsplit
 
 from markdown_it import MarkdownIt
+from markdown_it.rules_inline import StateInline
 import yaml
 
 from . import __version__
@@ -161,6 +162,77 @@ def protect_code_blocks(text, protect):
     return "".join(lines)
 
 
+def html_source_fragments(text):
+    """Native CommonMark HTML tokens paired with exact original source spans."""
+    class PositionedInline(StateInline):
+        def push(self, ttype, tag, nesting):
+            token = super().push(ttype, tag, nesting)
+            if ttype == "html_inline":
+                token.meta["source_start"] = self.pos
+            return token
+
+    # Account for CommonMark's line normalization without changing source bytes.
+    lines, start = [], 0
+    for ending in re.finditer(r"\r\n?|\n", text):
+        lines.append((start, ending.start(), ending.end()))
+        start = ending.end()
+    if start < len(text):
+        lines.append((start, len(text), len(text)))
+    markdown, env = MarkdownIt("commonmark"), {}
+    for token in markdown.parse(text, env):
+        if token.type == "html_block":
+            ranges = [(0, len(token.content))]
+        elif token.type == "inline" and any(child.type == "html_inline" for child in token.children or []):
+            # Only record positions; the existing native tokenizer/rules/options
+            # are unchanged, including recursive link labels and reference links.
+            state = PositionedInline(token.content, markdown, env, [])
+            markdown.inline.tokenize(state)
+            ranges = [(child.meta["source_start"], child.meta["source_start"] + len(child.content))
+                      for child in state.tokens if child.type == "html_inline"]
+        else:
+            continue
+        mapped, cursor = [], 0
+        parts = token.content.split("\n")
+        for index, part in enumerate(parts):
+            if index == len(parts) - 1 and not part:
+                break
+            row = token.map[0] + index
+            if row >= token.map[1] or row >= len(lines):
+                raise ValueError("Cannot map HTML token to original source lines")
+            left, right, end = lines[row]
+            source_line = text[left:right]
+            # Unique, exact alignment on the token's own physical source line,
+            # never a global normalized search for an HTML tag.
+            offset = source_line.find(part)
+            if part and (offset < 0 or offset != source_line.rfind(part)):
+                raise ValueError("Cannot map HTML token unambiguously to original source")
+            if part:
+                mapped.append((cursor, cursor + len(part), left + offset, left + offset + len(part)))
+                cursor += len(part)
+            if index < len(parts) - 1:
+                if end == right:
+                    raise ValueError("Cannot map HTML token line ending to original source")
+                mapped.append((cursor, cursor + 1, right, end))
+                cursor += 1
+        if cursor != len(token.content):
+            raise ValueError("Incomplete HTML token source correspondence")
+        for first, last in ranges:
+            chunks, locations, length = [], [], 0
+            for begin, end, left, right in mapped:
+                low, high = max(first, begin), min(last, end)
+                if low >= high:
+                    continue
+                if end - begin == right - left:
+                    left, right = left + low - begin, left + high - begin
+                elif (low, high) != (begin, end):
+                    raise ValueError("Partial HTML line-ending source correspondence")
+                chunk = text[left:right]
+                chunks.append(chunk)
+                locations.append((length, length + len(chunk), left))
+                length += len(chunk)
+            yield "".join(chunks), locations
+
+
 class Projection:
     def __init__(self, snapshot, manual, config, language, factory):
         self.snapshot, self.manual, self.config, self.language = snapshot, manual, config, language
@@ -212,11 +284,16 @@ class Projection:
             if path is None:
                 raise ValueError("Citations require the manual bibliography to be enabled")
             import bibtexparser
+            from bibtexparser.bparser import BibTexParser
             from bibtexparser.customization import convert_to_unicode
-            entries = bibtexparser.loads(path.read_text()).entries
+            parser = BibTexParser(common_strings=True)
+            parser.ignore_nonstandard_types = False
+            parser.homogenize_fields = False
+            parser.customization = convert_to_unicode
+            entries = bibtexparser.loads(path.read_text(encoding="utf-8"), parser=parser).entries
             if len(entries) > 5000 or len({row["ID"] for row in entries}) != len(entries):
                 raise ValueError("Bibliography has duplicate keys or exceeds its bound")
-            self.bibliography = {row["ID"]: convert_to_unicode(row) for row in entries}
+            self.bibliography = {row["ID"]: row for row in entries}
         return self.bibliography
 
     def references(self, keys):
@@ -363,13 +440,33 @@ class Projection:
                     alt, caption, credits = (restore(values.get(key) or "") for key in ("alt", "title", "data-caption-source"))
                     target = owner.figure(values["src"], alt, caption or alt, credits)
                     rendered = '<img src="' + target + '" alt="' + html.escape(alt, quote=True) + '" title="' + html.escape(caption, quote=True) + '">'
-                    replacements.append((original, rendered))
+                    replace(original, rendered, self.getpos())
             handle_startendtag = handle_starttag
         replacements = []
-        parser = Images()
-        parser.feed(text)
-        for old, new in replacements:
-            text = text.replace(old, new)
+        def replace(original, rendered, position):
+            start = line_starts[position[0] - 1] + position[1]
+            stop = start + len(original)
+            spans = [(source + max(start, left) - left, source + min(stop, right) - left)
+                     for left, right, source in locations if max(start, left) < min(stop, right)]
+            if (not spans or any(first[1] != second[0] for first, second in zip(spans, spans[1:]))
+                    or sum(right - left for left, right in spans) != len(original)
+                    or text[spans[0][0]:spans[-1][1]] != original):
+                raise ValueError("HTML image requires an exact contiguous original source span")
+            replacements.append((spans[0][0], spans[-1][1], rendered))
+        # Inspect only CommonMark HTML, using its original spelling and endings.
+        for fragment, locations in html_source_fragments(text):
+            line_starts = [0] + [ending.end() for ending in re.finditer("\n", fragment)]
+            parser = Images()
+            parser.feed(fragment)
+            if "<" in parser.rawdata:
+                raise ValueError("Malformed HTML component; prepare portable text/figures")
+            parser.close()
+        limit = len(text)
+        for start, stop, rendered in sorted(replacements, reverse=True):
+            if stop > limit:
+                raise ValueError("Overlapping HTML image source spans")
+            text = text[:start] + rendered + text[stop:]
+            limit = start
         return text
 
 

@@ -2,6 +2,78 @@
 
 This is the component contract for MCP agents drafting or reviewing `unaltremanual` content. Read it together with the consumer site's `context/writing-profile.md`.
 
+## Audience and authoring scope
+
+Identify the intended reader and task before drafting. Audience, format
+(web or PDF), distribution (open or restricted), and approval are separate
+decisions. A private PDF can teach learners; a public technical reference can
+serve maintainers. Neither the file format nor successful compilation determines
+the audience, approves the content, or authorizes distribution.
+
+- **Learners:** explain knowledge, questions, exercises, information searches,
+  understandable procedures, data, sources, limitations, and academic quality
+  criteria. Explain what to check, why it matters, and how to interpret a mismatch.
+  Keep the editing conversation and agent execution history out of the lesson.
+- **Teaching team:** support another teacher preparing and conducting a session:
+  prerequisites, demonstration setup, sequence and alternatives, estimated time,
+  stopping points, discussion questions, anticipated errors, orientative answers,
+  and handoffs between teachers. Distinguish an illustrative answer from an
+  assessment rule or a verified result.
+- **Tool and manual development:** retain compare-and-swap (CAS) operations,
+  execution hashes, receipts, CI, runtime pins, path reservations, STOP records,
+  maintenance scripts, capture provenance, and operational tests in separate
+  maintainer documentation or retained evidence. A teacher guide is not a
+  substitute location for this development history.
+
+Separate these materials by purpose, not by a blacklist of technical words.
+Territorial keys, formulas, coordinate reference systems (CRS), data-processing
+code, and portability checks can be essential teaching content. Introduce their
+meaning and give usable academic checks: preserve leading zeros in identifiers,
+check units and denominators before comparing indicators, distinguish missing
+data from zero, verify the CRS against the source, and reopen a copied project
+with its data to check relative paths. Keep the corresponding tooling receipts
+and execution traces separate; do not remove the learner's checks with them.
+Preserve warranted scientific uncertainty and methodological limitations.
+
+Respect the site's approved voice and the document's genre. Personal
+introductions, identified institutional prose, impersonal explanation, and
+reader-facing procedural imperatives are legitimate in their own contexts.
+Do not impose one voice on all profiles or infer it from public/private access.
+
+## Chapter activities and autonomous practice guides
+
+Keep questions and exercises in a chapter when they develop comprehension,
+application, interpretation, or information-search skills that transfer beyond
+one prepared package. Small worked operations can belong there too; a chapter
+activity need not become a complete software session or a deliverable brief.
+
+Use an autonomous practice guide when readers need a complete task: a goal,
+prerequisites, identified inputs and sources, understandable steps, expected
+outputs, quality checks, and limitations without reconstructing the editing
+history. Keep reusable instructions separate from the selected data packages and
+identify those packages explicitly. Link concepts and guides where useful
+without duplicating a long procedure in every chapter or territory.
+
+Add a teacher companion when preparation, discussion, alternatives, likely errors,
+orientative answers, or coordination add value. It need not duplicate the learner
+guide, and not every short exercise needs its own teacher PDF.
+
+For example, the proposed TIGIT structure keeps generic activities across nine
+manual chapters, with separate guides for data search/preparation, indicators,
+charts, thematic maps, data joins, and infographic synthesis. Preserve practice
+IDs 01–05; a complementary join guide can remain optional rather than renumbering
+the sequence or requiring a join to read already prepared attributes. Keep data
+packages separate. Check where spatial foundations/CRS, scale, colour,
+composition, interpretation, provenance, quality, and portability are taught
+before adding practices by inertia. This example does not change teams, the A1
+format, or assessment, and is not a required nine-chapter template for all manuals.
+
+Review audience fit with the existing structure, line, copy, and evidence passes:
+who needs the passage, what task it supports, and whether a technical check needs
+explanation or development evidence needs relocation. Mechanical prose checks
+cannot determine this fit or grant author approval. Keep local audience guidance
+in the approved writing profile; this contract adds no universal publication gate.
+
 ## Private practice readings
 
 Standalone practice readings live in `practiques/<slug>/<lang>/<alumnat|docent>/`,
@@ -22,7 +94,9 @@ images, links, maths, fenced code and captioned tables. Use provider-rendered
 printable images rather than executable or remote visual sources. Liquid,
 manual-only component wrappers and automatic bibliography assembly are outside
 this reading syntax. Its private source paths are not added to the public
-editorial/translation inventories. Review the returned PDF explicitly; a layout
+editorial/translation inventories. Use an explicit supported private source as
+the target of `prose_check` and `editorial_review_prepare`; the default public
+corpus does not cover it. Review the returned PDF explicitly; a layout
 approval does not change source `content_status` or authorize publication.
 
 ## Paragraph development
@@ -313,4 +387,4 @@ build_site
 manual_pdf_build when PDF output is enabled
 ```
 
-All body content must remain publishable. Keep author instructions, uncertainty, review notes, workflow status, and unresolved editorial decisions outside pages and chapters.
+All body content must be suitable for its intended reader. Keep author/agent instructions, review notes, workflow status, and unresolved authoring decisions outside teaching pages and chapters. Preserve subject-matter uncertainty, data limitations, and academic quality checks in the teaching explanation.

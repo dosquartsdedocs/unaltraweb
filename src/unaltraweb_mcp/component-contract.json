@@ -8,9 +8,9 @@
   "consumer_integration": {
     "schema_version": 1,
     "core_repository": "https://github.com/dosquartsdedocs/unaltraweb.git",
-    "core_sha": "5d3f6190320b3bc28377eb6cc99e640e77d0bf45",
+    "core_sha": "a7aaace9786dc7f1ab0bd1e177e9c44f6d91c678",
     "site_deploy_workflow": "dosquartsdedocs/unaltraweb/.github/workflows/site-deploy.yml",
-    "site_deploy_workflow_sha": "5d3f6190320b3bc28377eb6cc99e640e77d0bf45",
+    "site_deploy_workflow_sha": "a7aaace9786dc7f1ab0bd1e177e9c44f6d91c678",
     "manual_pdf_image": "ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:aa5b4bc16f6ce74142ee400cab43f8d18cbf315495bb2f203adf7e0ccec185a8",
     "vegavisuals_sha": "a448cc50a5f511743a6fcfc213baeb9be80f4a27"
   },
