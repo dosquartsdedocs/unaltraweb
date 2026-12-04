@@ -166,6 +166,7 @@ class McpRuntimeTests(unittest.TestCase):
                     {
                         "reviewed_sha": "${{ inputs.reviewed_sha }}",
                         "manual-pdf-image": integration["manual_pdf_image"],
+                        "manual-pdf-delivery": "local-build",
                         "check-manual-pdf": False,
                         "sync-manual-pdf": True,
                         "vegavisuals-sha": integration["vegavisuals_sha"],

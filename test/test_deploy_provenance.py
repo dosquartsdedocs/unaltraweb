@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -36,6 +37,7 @@ def environment() -> dict[str, str]:
         "CURRENT_REF": "refs/heads/main", "CURRENT_SHA": "a" * 40, "REVIEWED_SHA": "a" * 40,
         "WORKFLOW_REPOSITORY": "dosquartsdedocs/unaltraweb", "WORKFLOW_SHA": "b" * 40,
         "MANUAL_PDF_IMAGE": PUBLISHED_WORKERS[0][1],
+        "MANUAL_PDF_DELIVERY": "local-build", "CHECK_MANUAL_PDF": "false", "SYNC_MANUAL_PDF": "true",
         "RUNNER_TEMP": tempfile.gettempdir(),
     })
     return result
@@ -178,6 +180,36 @@ sys.stdout.buffer.write(Path(os.environ["TEST_PROVIDER_JSON"]).read_bytes())
                 result, calls = self.invoke("Validate latest publication source", **changes)
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(calls, [])
+
+    def test_delivery_fixture_is_explicit_despite_inherited_mode_and_flags(self):
+        inherited = {"MANUAL_PDF_DELIVERY": "external", "CHECK_MANUAL_PDF": "true", "SYNC_MANUAL_PDF": "false"}
+        with patch.dict(os.environ, inherited):
+            selected = environment()
+        self.assertEqual(selected["MANUAL_PDF_DELIVERY"], "local-build")
+        self.assertEqual(selected["CHECK_MANUAL_PDF"], "false")
+        self.assertEqual(selected["SYNC_MANUAL_PDF"], "true")
+        result = run_gate("Validate latest publication source", selected, self.root)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.calls.exists())
+
+    def test_source_guard_refuses_unknown_mode_and_external_pdf_build_flags(self):
+        for mode in ("", "unknown"):
+            with self.subTest(mode=mode):
+                result, calls = self.invoke("Validate latest publication source", MANUAL_PDF_DELIVERY=mode)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Unknown manual PDF delivery mode.", result.stderr)
+                self.assertEqual(calls, [])
+        for check, sync in (("true", "false"), ("false", "true"), ("true", "true")):
+            with self.subTest(check=check, sync=sync):
+                result, calls = self.invoke("Validate latest publication source", MANUAL_PDF_DELIVERY="external",
+                                            CHECK_MANUAL_PDF=check, SYNC_MANUAL_PDF=sync)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("External manuals forbid PDF build/check/sync in Pages.", result.stderr)
+                self.assertEqual(calls, [])
+        result, calls = self.invoke("Validate latest publication source", MANUAL_PDF_DELIVERY="external",
+                                    CHECK_MANUAL_PDF="false", SYNC_MANUAL_PDF="false")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(calls, [])
 
 
 @unittest.skipUnless(os.environ.get("UNALTRAWEB_DEPLOY_PROVENANCE_DOCKER") == "1", "explicit real-Docker gate")
