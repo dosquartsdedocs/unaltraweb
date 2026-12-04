@@ -17,13 +17,34 @@ The `manual_practice_pdf_build` tool creates a private A4-landscape reading from
 one Markdown source. It uses the manual's typography and site metadata, including
 the course name, degree, instructors and configured logos. The first page includes
 the course codes in parentheses beside the subject and the practice version.
-The academic year is omitted. Logos appear only on the first page. This default
-layout is unchanged unless an individual reading selects title-only mode.
+The academic year is omitted. Logos appear only on the first page, including in
+title-only mode. Selecting one title never removes this institutional layout.
 
-## A title without a metadata banner
+## Audience And Teaching Purpose
 
-For a reading whose only opening title should be “Llegiu-me”, select the layout
-in that document's front matter:
+Audience, format, distribution, and approval are separate decisions. A private
+learner PDF still needs understandable teaching prose, data and sources,
+limitations, and academic quality checks. A teacher reading supports session
+preparation, demonstrations, sequence and alternatives, stopping points,
+discussion questions, anticipated errors, orientative answers, and coordination.
+Neither audience is a place to collect tool-development execution history.
+
+Keep generic comprehension, application, and information-search exercises in the
+manual. Use an autonomous practice reading for a complete task with prerequisites,
+identified inputs, steps, outputs, and quality checks. Keep reusable guides
+separate from the selected data packages; add a teacher companion when it helps
+preparation or coordination, not automatically for every exercise. Technical keys,
+formulas, coordinate reference systems, and portability checks remain legitimate
+teaching content when their purpose is explained.
+
+Review each reading as an explicit private-source target, not as part of the
+default public corpus. See [profile-aware editorial review]({{ '/editorial-review/' | relative_url }})
+for voice, source coverage, and the distinction between review and author approval.
+
+## One title with the original institutional layout
+
+For a reading whose only opening title should be “Llegiu-me”, select the
+single-title representation in that document's front matter:
 
 ```yaml
 title: Llegiu-me
@@ -33,16 +54,21 @@ practice_title_only: true
 
 `practice_title_only` is optional and must be a YAML boolean, not a quoted
 string or a number. Absent or `false` preserves the default layout. When `true`,
-the authored title appears once before the body, without the series, audience,
-course, codes, degrees, institution, author, logos or version banner. Running
-headers and the version/language footer are omitted; page numbering and a
-discreet draft-status footer remain.
+the authored title appears once, and headings are unnumbered; the flag does not
+remove institutional identity, running headers or the version/language footer.
 
-This is a per-reading presentation choice, not a global metadata override:
-shared course metadata remains unchanged internally. Keep any pedagogically
-useful course context in the body rather than inventing a subtitle. The practice
-wrapper and front matter participate in the existing input fingerprint; changed
-readings retain a separate run without replacing an earlier PDF. This layout
+The original institutional block always appears on the first page.
+It retains the configured logos, series, audience, course, codes, degrees,
+institution, author and version. Logos do not repeat on continuation pages.
+The first page uses the original `practicefirst` style without a running header.
+Continuation pages retain the original course/reading short-title headers and
+rule. Both page styles retain version/language, draft status and page/total
+footers. The running short title is not a second title in the reading body.
+
+This is a per-reading title choice, not a global metadata override:
+shared course metadata remains unchanged internally. The practice wrapper and
+front matter participate in the existing input fingerprint; changed readings
+retain a separate run without replacing an earlier PDF. This representation
 does not require a full-manual build or a new worker image.
 
 An editable Markdown reading may also begin with the same plain H1:
@@ -62,8 +88,9 @@ supported in this mode. Headings are unnumbered in title-only mode, so neither
 the main title nor its sections acquire a numeric prefix. The default layout
 and numbering remain unchanged when the flag is absent or false.
 
-Keep appropriate teaching attribution in the reading body; hiding the banner
-does not remove the internal author or course metadata.
+Keep appropriate teaching attribution in the reading body as well as the
+original institutional block. A successful build does not approve the reading
+or establish that its instructions and captures are adequate for learners.
 
 ## Prepare a reading
 

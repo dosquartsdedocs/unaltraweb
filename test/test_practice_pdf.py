@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -96,30 +97,37 @@ class PracticeTitleOnlyHostTests(unittest.TestCase):
                     self.assertEqual(self.shared_metadata[key], metadata[key])
                 self.assertEqual("12345, 67890", metadata["subject-codes"])
 
-    def test_title_only_template_gates_fixed_banners_and_headers(self):
+    def test_title_only_keeps_original_institutional_banner_and_running_headers(self):
         template = (ROOT / "scripts/manual/templates/practice.tex").read_text()
-        header_gate = "$if(practice-title-only)$\n\\renewcommand{\\headrulewidth}{0pt}\n$else$\n"
-        self.assertIn(header_gate, template)
-        header_legacy = template.split(header_gate, 1)[1].split("$endif$", 1)[0]
-        self.assertIn("$course-short-title$", header_legacy)
-        self.assertIn("$practice-version$", header_legacy)
+        page_styles = template.split(r"\titleformat{\section}", 1)[0]
+        self.assertNotIn("$if(practice-title-only)$", page_styles)
+        self.assertIn(r"\fancyhead[L]{\small\sffamily\color{ManualMuted}$course-short-title$}", page_styles)
+        self.assertIn(r"\fancyhead[R]{\small\sffamily\color{ManualMuted}$short-title$}", page_styles)
+        self.assertIn(r"\renewcommand{\headrulewidth}{0.2pt}", page_styles)
         opening = template.split("\\thispagestyle{practicefirst}\n", 1)[1]
-        self.assertTrue(opening.startswith("$if(practice-title-only)$\n$else$\n"))
-        common_title = "{\\LARGE\\sffamily\\bfseries\\color{ManualSecondary}$title$}\\par"
         banner = opening.split("$if(practice-title-in-body)$\n", 1)[0]
-        self.assertTrue(banner.endswith("$endif$\n"))
+        self.assertTrue(banner.startswith("{\\setlength{\\parskip}{0pt}%\n"))
+        self.assertTrue(banner.endswith("\\vspace{4mm}\n"))
+        self.assertNotIn("$if(practice-title-only)$", banner)
         for field in ("series", "audience-label", "subject", "subject-codes", "teaching-guides.degree",
                       "institution-line", "author", "practice-version", "series-logo", "cover-logo"):
             self.assertIn("$" + field + "$", banner)
         self.assertEqual(1, template.count("$title$"))
         self.assertEqual(1, template.count("$body$"))
 
-    def test_legacy_layout_and_discreet_draft_pagination_footer_remain(self):
+    def test_first_page_only_clears_running_headers_not_original_footers(self):
         template = (ROOT / "scripts/manual/templates/practice.tex").read_text()
-        self.assertIn(r"\fancyhead[L]{\small\sffamily\color{ManualMuted}$course-short-title$}", template)
-        self.assertIn(r"\fancyhead[R]{\small\sffamily\color{ManualMuted}$short-title$}", template)
-        self.assertIn(r"\fancyfoot[L]{\footnotesize\sffamily\color{ManualMuted}v$practice-version$ · $lang$}", template)
-        common = template.split("$endif$\n", 1)[1]
+        first = next(line for line in template.splitlines() if line.startswith(r"\fancypagestyle{practicefirst}"))
+        self.assertEqual(r"\fancypagestyle{practicefirst}{\fancyhead{}\renewcommand{\headrulewidth}{0pt}}", first)
+        self.assertNotIn(r"\fancyfoot", first)
+        self.assertEqual(1, template.count(r"\thispagestyle{practicefirst}"))
+        self.assertLess(template.index(r"\thispagestyle{practicefirst}"), template.index("$series$"))
+
+    def test_original_version_draft_and_pagination_footers_are_common(self):
+        template = (ROOT / "scripts/manual/templates/practice.tex").read_text()
+        common = template.split(r"\titleformat{\section}", 1)[0]
+        self.assertNotIn("$if(practice-title-only)$", common)
+        self.assertIn(r"\fancyfoot[L]{\footnotesize\sffamily\color{ManualMuted}v$practice-version$ · $lang$}", common)
         self.assertIn(r"\fancyfoot[C]{\footnotesize\sffamily\color{ManualMuted}$if(draft)$$draft-label$$endif$}", common)
         self.assertIn(r"\fancyfoot[R]{\footnotesize\sffamily\color{ManualMuted}\thepage/\pageref*{LastPage}}", common)
 
@@ -150,13 +158,16 @@ class PracticeTitleOnlyHostTests(unittest.TestCase):
         reading = next(row for row in capabilities["components"] if row["id"] == "private_practice_readings")
         self.assertIn("practice_title_only: true", reading["syntax"])
         self.assertIn("strict boolean", reading["guidance"])
-        self.assertIn("shared course metadata stays internal and unchanged", reading["guidance"])
+        self.assertIn("shared course metadata remains unchanged", reading["guidance"])
+        self.assertIn("original first-page institutional banner", reading["guidance"])
+        self.assertIn("version/language footer", reading["guidance"])
 
     def test_reference_documents_the_selected_llegiu_me_title(self):
         guide = (ROOT / "docs/_documentation/en/47-private-practice-pdfs.md").read_text()
         self.assertIn("title: Llegiu-me\nshort_title: Llegiu-me\npractice_title_only: true", guide)
         self.assertIn("Absent or `false` preserves the default layout", guide)
         self.assertIn("shared course metadata remains unchanged internally", guide)
+        self.assertIn("The original institutional block always appears on the first page.", guide)
 
 
 class PracticeTitleRepresentationHostTests(unittest.TestCase):
@@ -259,6 +270,120 @@ class PracticeTitleRepresentationHostTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, guide)
                 self.assertIn(phrase, capability_source)
+
+
+class PracticeRenderLinksHostTests(unittest.TestCase):
+    """Exercise the actual AST lookup without Pandoc, TeX, Docker or a build."""
+
+    ENCODED = "../../../tigit-04-qgis-mapes/ca/alumnat/LLEGIU-ME.md#depend%C3%A8ncies-i-reobertura"
+    UNICODE = "../../../tigit-04-qgis-mapes/ca/alumnat/LLEGIU-ME.md#dependències-i-reobertura"
+    TARGET = "practiques/tigit-04-qgis-mapes/ca/alumnat/LLEGIU-ME.md#depend%C3%A8ncies-i-reobertura"
+
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            "practice_renderer_link_fixture", ROOT / "scripts/manual/render_practice.py"
+        )
+        self.assertIsNotNone(spec)
+        self.assertIsNotNone(spec.loader)
+        self.renderer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.renderer)
+
+    def rewrite(self, href, rows):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, output = root / "source", root / "output"
+            source.mkdir()
+            output.mkdir()
+            context = {
+                "schema_version": 1, "kind": "unaltraweb-practice-reading-links",
+                "links": rows,
+            }
+            original = json.dumps(context, ensure_ascii=False).encode()
+            (source / "portable-links.json").write_bytes(original)
+            document = {"blocks": [{
+                "t": "Para", "c": [{
+                    "t": "Link", "c": [["", [], []], [{"t": "Str", "c": "Read"}], [href, ""]],
+                }],
+            }]}
+
+            def fake_run(command, log):
+                if "--to=json" in command:
+                    (output / "source.parsed.json").write_text(
+                        json.dumps(document, ensure_ascii=False), encoding="utf-8"
+                    )
+                elif "--to=markdown" in command:
+                    (output / "source.effective.md").write_text("Effective fixture\n")
+                else:
+                    self.fail("Unexpected process in the pure HOST link test")
+
+            with patch.object(self.renderer, "SOURCE", source), \
+                 patch.object(self.renderer, "OUTPUT", output), \
+                 patch.object(self.renderer, "run", side_effect=fake_run):
+                _, applied = self.renderer.effective_source(
+                    {"portable_links": "portable-links.json"}, None
+                )
+            effective = json.loads((output / "source.effective.json").read_bytes())
+            parsed = json.loads((output / "source.parsed.json").read_bytes())
+            self.assertEqual((source / "portable-links.json").read_bytes(), original)
+            self.assertEqual(parsed, document)
+            return effective["blocks"][0]["c"][0]["c"][-1][0], applied
+
+    def test_percent_encoded_fragment_matches_the_observed_unicode_AST(self):
+        target, applied = self.rewrite(
+            self.UNICODE, [{"href": self.ENCODED, "target": self.TARGET}]
+        )
+        self.assertEqual(target, self.TARGET)
+        self.assertEqual(applied, [{"source_href": self.UNICODE, "target_href": self.TARGET}])
+
+    def test_unicode_context_and_percent_encoded_AST_match(self):
+        target, _ = self.rewrite(
+            self.ENCODED, [{"href": self.UNICODE, "target": self.TARGET}]
+        )
+        self.assertEqual(target, self.TARGET)
+
+    def test_equivalent_duplicate_with_the_same_target_is_unambiguous(self):
+        rows = [{"href": href, "target": self.TARGET}
+                for href in (self.ENCODED, self.UNICODE)]
+        self.assertEqual(self.rewrite(self.UNICODE, rows)[0], self.TARGET)
+
+    def test_equivalent_keys_with_different_targets_are_refused(self):
+        rows = [{"href": self.ENCODED, "target": self.TARGET},
+                {"href": self.UNICODE, "target": "other/guide.md#different"}]
+        with self.assertRaisesRegex(ValueError, "conflicting authorised targets"):
+            self.rewrite(self.UNICODE, rows)
+
+    def test_other_resources_and_fragments_remain_unmapped(self):
+        rows = [{"href": self.ENCODED, "target": self.TARGET}]
+        for href in (
+            self.UNICODE.replace("tigit-04-qgis-mapes", "tigit-03-grafics-territorials"),
+            self.UNICODE.replace("LLEGIU-ME.md", "LLEGIU-ME%2Emd"),
+            self.UNICODE.replace("dependències-i-reobertura", "another-fragment"),
+            self.ENCODED.replace("%C3%A8", "%25C3%25A8"),
+            "/etc/passwd",
+            "%2fetc/passwd",
+        ):
+            with self.subTest(href=href), self.assertRaisesRegex(ValueError, "without an authorised portable mapping"):
+                self.rewrite(href, rows)
+
+    def test_invalid_utf8_or_control_fragments_are_refused(self):
+        base = self.ENCODED.partition("#")[0]
+        rows = [{"href": self.ENCODED, "target": self.TARGET}]
+        for fragment in ("%FF", "%00", "%09", "\n"):
+            with self.subTest(fragment=fragment), self.assertRaises(ValueError):
+                self.rewrite(base + "#" + fragment, rows)
+
+    def test_fragment_decoding_is_single_pass_and_resource_bytes_do_not_change(self):
+        key = self.renderer.reading_link_key
+        self.assertNotEqual(key("guide.md#%25C3%25A8"), key("guide.md#è"))
+        self.assertNotEqual(key("guide%2Emd#è"), key("guide.md#è"))
+        self.assertNotEqual(key("../guide.md#è"), key("guide.md#è"))
+
+    def test_existing_web_and_internal_anchor_behavior_is_preserved(self):
+        for href in ("https://example.org/a?q=1#fragment", "mailto:teacher@example.org", "#section"):
+            with self.subTest(href=href):
+                target, applied = self.rewrite(href, [])
+                self.assertEqual(target, href)
+                self.assertEqual(applied, [])
 
 
 class PracticePdfFixture(unittest.TestCase):
