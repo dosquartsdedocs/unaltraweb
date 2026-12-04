@@ -40,7 +40,12 @@ from unaltraweb_mcp.distribution import (  # noqa: E402
     is_mutable_reference,
     validate_component_contract,
 )
-from scripts.validate_workflows import DEPLOY_PDF_PROVENANCE_POLICY_SHA256, load_workflow_text, reusable_deploy_input_errors  # noqa: E402
+from scripts.validate_workflows import (  # noqa: E402
+    DEPLOY_PDF_PROVENANCE_POLICY_SHA256,
+    external_manual_delivery_errors,
+    load_workflow_text,
+    reusable_deploy_input_errors,
+)
 from scripts import check_practice_verifier_runtime as practice_verifier  # noqa: E402
 
 
@@ -95,7 +100,18 @@ def selected_deployment_errors(contract: dict[str, Any], workflow: dict[str, Any
     errors = []
     steps = workflow.get("jobs", {}).get("build", {}).get("steps", [])
     step = next((row for row in steps if row.get("name") == "Verify manual PDF image provenance"), {})
-    if hashlib.sha256(json.dumps(step, sort_keys=True, separators=(",", ":")).encode()).hexdigest() != DEPLOY_PDF_PROVENANCE_POLICY_SHA256:
+    inputs = workflow.get("on", {}).get("workflow_call", {}).get("inputs", {})
+    gate = step
+    if "manual-pdf-delivery" in inputs:
+        # Match the original workflow validator exactly: the complete legacy
+        # digest/producer gate is unchanged and the new profile selector is exact.
+        # Do not strip arbitrary conditions or accept missing external controls.
+        if step.get("if") != "${{ inputs.manual-pdf-delivery == 'local-build' }}":
+            errors.append("selected deployment workflow has no exact local-build provenance condition")
+        errors.extend(reusable_deploy_input_errors(workflow))
+        errors.extend(external_manual_delivery_errors(workflow))
+        gate = {key: value for key, value in step.items() if key != "if"}
+    if hashlib.sha256(json.dumps(gate, sort_keys=True, separators=(",", ":")).encode()).hexdigest() != DEPLOY_PDF_PROVENANCE_POLICY_SHA256:
         errors.append("selected deployment workflow does not contain the reviewed contract-driven provenance gate")
     reference = contract["consumer_integration"]["manual_pdf_image"]
     expected = [row for row in contract.get("deployment_contract", {}).get("manual_pdf_workers", []) if row.get("reference") == reference]
