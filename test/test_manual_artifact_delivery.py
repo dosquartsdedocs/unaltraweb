@@ -184,6 +184,69 @@ class ManualArtifactDeliveryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "reviewed bytes"):
             manual_downloads.site_entry(self.root, self.plan(), "sandbox/manual-receipt.json", "0" * 64)
 
+    def test_unknown_prepared_layout_refuses_before_receipt_or_provider_access(self):
+        prepared = self.plan()
+        for layout in ("scoped-files-v1", "unknown", "", None, False, ["files-v1"]):
+            with self.subTest(layout=layout):
+                selected = copy.deepcopy(prepared)
+                selected["publication"]["delivery_layout"] = layout
+                with patch.object(manual_downloads.h, "Workspace", side_effect=AssertionError("No receipt read")), \
+                     patch.object(transports, "connect", side_effect=AssertionError("No provider")):
+                    with self.assertRaisesRegex(ValueError, "Unsupported manual receipt delivery layout"):
+                        manual_downloads.site_entry(self.root, selected, "sandbox/absent.json", "0" * 64)
+        self.assertFalse((self.root / "sandbox").exists())
+        self.assertEqual(self.client.objects, {})
+
+    def test_receipt_layout_alias_conflicts_are_refused_without_catalogue(self):
+        original, _ = self.publish()
+        prepared = self.plan()
+        before = copy.deepcopy(self.client.objects)
+        puts = list(self.client.puts)
+        for field in ("layout", "delivery_layout"):
+            for value in ("scoped-files-v1", "named-v1", None):
+                with self.subTest(field=field, value=value):
+                    # A tampered HOST legacy result, not a common/native proof.
+                    receipt = copy.deepcopy(original)
+                    receipt[field] = value
+                    raw = artifacts.canonical(receipt)
+                    self.write("sandbox/conflicting-receipt.json", raw)
+                    with self.assertRaisesRegex(ValueError, "conflicting delivery layout"):
+                        manual_downloads.site_entry(self.root, prepared, "sandbox/conflicting-receipt.json",
+                                                    artifacts.digest(raw))
+        self.assertEqual(self.client.objects, before)
+        self.assertEqual(self.client.puts, puts)
+        self.assertFalse((self.root / manual_downloads.CATALOGUE).exists())
+
+    def test_common_store_and_fetch_kinds_cannot_be_relabelled_as_legacy_success(self):
+        original, _ = self.publish()
+        prepared = self.plan()
+        for kind in ("gacontext.scoped-file-store-receipt", "gacontext.scoped-product-fetch-receipt"):
+            with self.subTest(kind=kind):
+                receipt = {**original, "kind": kind}
+                raw = artifacts.canonical(receipt)
+                self.write("sandbox/different-kind.json", raw)
+                with self.assertRaisesRegex(ValueError, "verified native manual transport receipt"):
+                    manual_downloads.site_entry(self.root, prepared, "sandbox/different-kind.json",
+                                                artifacts.digest(raw))
+        self.assertFalse((self.root / manual_downloads.CATALOGUE).exists())
+
+    def test_source_availability_does_not_enable_scoped_routing_or_access_overrides(self):
+        original = copy.deepcopy(self.selection)
+        for fields, diagnostic in (
+            ({"delivery_layout": "scoped-files-v1"}, "Unknown explicit delivery layout"),
+            ({"access": "sandbox/access.json"}, "Unknown artifact routing fields"),
+            ({"access_sha256": "a" * 64}, "Unknown artifact routing fields"),
+        ):
+            with self.subTest(fields=fields):
+                self.selection = copy.deepcopy(original)
+                self.selection["artifacts"]["manual-ca"].update(fields)
+                self.configure()
+                with patch.object(transports, "connect", side_effect=AssertionError("No provider")):
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        self.plan()
+        self.assertFalse((self.root / "sandbox").exists())
+        self.assertEqual(self.client.objects, {})
+
     def test_existing_object_different_bytes_is_not_replaced_and_attempt_is_retained(self):
         self.client.objects["manuals/20261204/manual-ca.pdf"] = {
             "Body": b"different", "ContentType": "application/pdf", "ContentDisposition": "wrong"}

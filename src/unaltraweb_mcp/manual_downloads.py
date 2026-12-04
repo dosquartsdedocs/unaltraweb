@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 from urllib.parse import quote, urlsplit
 
-from .artifact_publication import HASH, MAX_FILE, MANUAL_RECEIPTS, h, require
+from .artifact_publication import DELIVERY_LAYOUTS, HASH, MAX_FILE, MANUAL_RECEIPTS, h, require
 from .editorial_sources import strict_json, yaml_mapping
 
 CATALOGUE = "_data/manual_downloads.json"
@@ -45,6 +45,9 @@ def site_entry(project, prepared, receipt_path, receipt_sha256):
     native_format = manifest.get("native", {}).get("format")
     require(native_format in MANUAL_RECEIPTS,
             "Select an independent manual PDF, not a practice/ZIP product")
+    layout = prepared["publication"].get("delivery_layout", "named-v1")
+    require(isinstance(layout, str) and layout in DELIVERY_LAYOUTS,
+            "Unsupported manual receipt delivery layout; scoped needs a separately qualified adapter")
     with closing(h.Workspace(str(project))) as workspace:
         actual, _, raw = workspace.read(h.safe_path(receipt_path), 1024**2, collect=True)
         require(isinstance(receipt_sha256, str) and HASH.fullmatch(receipt_sha256) and actual == receipt_sha256,
@@ -52,6 +55,8 @@ def site_entry(project, prepared, receipt_path, receipt_sha256):
         receipt = strict_json(raw.decode("utf-8"))
         require(receipt.get("kind") == MANUAL_RECEIPTS[native_format] and receipt.get("schema_version") == 1
                 and receipt.get("ok") is True and receipt.get("verified") is True, "Select a verified native manual transport receipt")
+        require(all(receipt.get(field, layout) == layout for field in ("layout", "delivery_layout")),
+                "Publication receipt has a conflicting delivery layout")
         for key, expected in {
             "artifact_id": prepared["artifact_id"], "config_sha256": prepared["config_sha256"],
             "manifest_sha256": prepared["manifest_sha256"], "project_id": manifest["project_id"],
@@ -65,7 +70,6 @@ def site_entry(project, prepared, receipt_path, receipt_sha256):
                 "Publication receipt does not verify the selected manual bytes")
         row, target = rows[0], receipt["destination"]
         require(target["driver"] == "s3", "Manual downloads use the exact consumer S3 target")
-        layout = prepared["publication"].get("delivery_layout", "named-v1")
         key = target["prefix"] + "/" + output["path"] if layout == "files-v1" else (
             target["prefix"] + "/named/v1/" + manifest["project_id"] + "/" + manifest["product_id"]
             + "/" + prepared["manifest_sha256"] + "/" + output["path"])

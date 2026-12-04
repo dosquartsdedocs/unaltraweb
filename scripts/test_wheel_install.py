@@ -205,7 +205,21 @@ def main() -> int:
              "== {'practice-edition-v1', *a.MANUAL_SOURCES}; "
              "o=json.loads(root.joinpath('observed-manual-pdf-v1.schema.json').read_text()); "
              "assert o['properties']['build_commit']=={'const':None}; "
-             "assert o['properties']['build_receipt']=={'const':None}"], cwd=temp)
+              "assert o['properties']['build_receipt']=={'const':None}"], cwd=temp)
+        run([str(python), "-I", "-B", "-c",
+             "from pathlib import Path\n"
+             "from unittest.mock import patch\n"
+             "from unaltraweb_mcp import manual_downloads as downloads\n"
+             "for layout in ('scoped-files-v1', 'unknown', '', None, False, ['files-v1']):\n"
+             "    prepared={'manifest':{'native':{'format':'unaltraweb-manual-pdf-v1'}},"
+             "'publication':{'delivery_layout':layout}}\n"
+             "    with patch.object(downloads.h, 'Workspace', side_effect=AssertionError('No receipt read')):\n"
+             "        try:\n"
+             "            downloads.site_entry(Path.cwd(), prepared, 'absent.json', '0'*64)\n"
+             "        except ValueError as exc:\n"
+             "            assert 'Unsupported manual receipt delivery layout' in str(exc), str(exc)\n"
+             "        else:\n"
+             "            raise AssertionError('Unsupported layout admitted by installed wheel')\n"], cwd=temp)
         intake_help = run([str(environment / "bin/unaltraweb-retained-intake"), "--help"], cwd=temp).stdout
         if "--expected-plan-sha256" not in intake_help or "snapshot" not in intake_help:
             raise RuntimeError("Installed private retained-intake CLI is missing its local reviewed-plan interface")
