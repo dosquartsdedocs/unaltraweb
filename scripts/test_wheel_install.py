@@ -140,9 +140,13 @@ def main() -> int:
             "unaltraweb_mcp/original-private-archive-v1.schema.json",
             "unaltraweb_mcp/retained-private-intake-v1.schema.json",
             "unaltraweb_mcp/artifact_transports.py",
+            "unaltraweb_mcp/manual_pdf_artifact.py",
+            "unaltraweb_mcp/manual_downloads.py",
             "unaltraweb_mcp/practice-artifact-storage-v1.schema.json",
             "unaltraweb_mcp/practice-artifact-storage-v2.schema.json",
             "unaltraweb_mcp/practice-artifact-storage-v3.schema.json",
+            "unaltraweb_mcp/practice-artifact-storage-v4.schema.json",
+            "unaltraweb_mcp/observed-manual-pdf-v1.schema.json",
             "unaltraweb_mcp/product-publication-v1.schema.json",
             "unaltraweb_mcp/publication-policy-v1.schema.json",
             "unaltraweb_mcp/scaffolds/common/.unaltraweb/practice-artifacts.json",
@@ -190,6 +194,18 @@ def main() -> int:
         artifacts_help = run([str(environment / "bin/unaltraweb-practice-artifacts"), "--help"], cwd=temp).stdout
         if "--artifact" not in artifacts_help or "--manifest-sha256" not in artifacts_help or "inspect-attempt" not in artifacts_help or "--attempt-sha256" not in artifacts_help:
             raise RuntimeError("Installed per-artifact publication CLI is missing its bounded interface")
+        run([str(python), "-I", "-B", "-c",
+             "import json; from importlib.resources import files; "
+             "from unaltraweb_mcp import artifact_publication as a; "
+             "from unaltraweb_mcp.cli import find_factory_dir; "
+             "assert find_factory_dir() is None; "
+             "root=files('unaltraweb_mcp'); "
+             "s=json.loads(root.joinpath('practice-artifact-storage-v4.schema.json').read_text()); "
+             "assert set(s['properties']['artifacts']['additionalProperties']['properties']['source_kind']['enum']) "
+             "== {'practice-edition-v1', *a.MANUAL_SOURCES}; "
+             "o=json.loads(root.joinpath('observed-manual-pdf-v1.schema.json').read_text()); "
+             "assert o['properties']['build_commit']=={'const':None}; "
+             "assert o['properties']['build_receipt']=={'const':None}"], cwd=temp)
         intake_help = run([str(environment / "bin/unaltraweb-retained-intake"), "--help"], cwd=temp).stdout
         if "--expected-plan-sha256" not in intake_help or "snapshot" not in intake_help:
             raise RuntimeError("Installed private retained-intake CLI is missing its local reviewed-plan interface")

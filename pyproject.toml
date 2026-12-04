@@ -68,6 +68,8 @@ unaltraweb_mcp = [
   "practice-artifact-storage-v1.schema.json",
   "practice-artifact-storage-v2.schema.json",
   "practice-artifact-storage-v3.schema.json",
+  "practice-artifact-storage-v4.schema.json",
+  "observed-manual-pdf-v1.schema.json",
   "retained-private-intake-v1.schema.json",
   "original-private-archive-v1.schema.json",
   "product-publication-v1.schema.json",

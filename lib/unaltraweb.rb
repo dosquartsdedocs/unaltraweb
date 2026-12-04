@@ -20,6 +20,7 @@ require_relative "unaltraweb/version"
   mermaid_mmd_images
   content_search_index
   manual_release_metadata
+  manual_downloads
   reproducible_build_time
   retained_documents
   profile-pages

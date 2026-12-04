@@ -30,6 +30,18 @@ layout: default
 {% endunless %}
 {% assign manual_pdf_asset = site.static_files | where: 'path', manual_pdf_path | first %}
 {% assign manual_pdf_cover_asset = site.static_files | where: 'path', manual_pdf_cover_path | first %}
+{% assign manual_pdf_external = false %}
+{% assign manual_pdf_available = false %}
+{% if manual_pdf_config.delivery == 'external' %}
+  {% assign manual_pdf_external = true %}
+  {% assign manual_pdf_entry = site.data.manual_downloads.languages[current_lang] %}
+  {% if manual_pdf_entry.visibility == 'public' %}
+    {% assign manual_pdf_url = manual_pdf_entry.url %}
+    {% assign manual_pdf_available = true %}
+  {% endif %}
+{% elsif manual_pdf_asset %}
+  {% assign manual_pdf_available = true %}
+{% endif %}
 {% if manual_pdf_config.enabled and manual_pdf_cover_asset %}
   {% assign manual_cover_image = manual_pdf_cover_url %}
 {% else %}
@@ -68,11 +80,15 @@ layout: default
            </p>
          {% endif %}
        </div>
-      {% if manual_cover_image or manual_pdf_asset %}
+      {% if manual_cover_image or manual_pdf_available %}
         <div class="manual-cover-art">
           {% if manual_cover_image %}<img src="{{ manual_cover_image | relative_url }}" alt="{{ manual_cover_alt | escape }}">{% endif %}
-          {% if manual_pdf_config.enabled and manual_pdf_asset %}
-            <a class="manual-download" href="{{ manual_pdf_url | relative_url }}" download>
+          {% if manual_pdf_config.enabled and manual_pdf_available %}
+            {% if manual_pdf_external %}
+              <a class="manual-download" href="{{ manual_pdf_url | escape }}" download>
+            {% else %}
+              <a class="manual-download" href="{{ manual_pdf_url | relative_url }}" download>
+            {% endif %}
               <i class="fa-solid fa-file-pdf" aria-hidden="true"></i>
               <span>{{ manual_download_text | strip }}</span>
             </a>

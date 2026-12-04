@@ -5262,6 +5262,16 @@ def manual_pdf_preview_prepare(project: Path, factory: Path) -> dict[str, Any]:
     build_results: list[dict[str, Any]] = []
     status: dict[str, Any] = {}
     try:
+        delivery = site_config(project).get("unaltraweb", {}).get("manual", {}).get("pdf", {}).get("delivery", "local-build")
+        if delivery not in {"local-build", "external"}:
+            raise ValueError("Unknown manual PDF delivery mode")
+        if delivery == "external":
+            if manual_pdf_preview.receipt_present(project):
+                raise ValueError("External delivery retains existing receipt-owned previews; review their original cleanup separately.")
+            from .manual_downloads import check as check_manual_downloads
+            checked = check_manual_downloads(project, expected_mode="external")
+            return {"ok": True, "enabled": True, "delivery": "external", "skipped": True,
+                    "publishes": False, "built_languages": [], "status": checked}
         status = manual_pdf_status(project, factory, release_selector="latest")
         if status.get("enabled") is False:
             if manual_pdf_preview.receipt_present(project):
