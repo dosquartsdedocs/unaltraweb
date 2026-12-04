@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 import hashlib
+import html
 import io
 import json
 import os
@@ -518,6 +520,560 @@ class ManualContextTests(unittest.TestCase):
         manifest, _ = unpack(self.export(), self.root)
         self.assertEqual(manifest["figures"][0]["alt"], 'Alt `a"b` &quot;')
         self.assertEqual(manifest["figures"][0]["caption"], 'Caption `a&lt;b`')
+
+
+# Synthetic data only: real bibtexparser semantics, not an external bibliography.
+BIBLIOGRAPHY = r"""@string{institution = {Institut Àrea}}
+
+@article{Standard2025,
+  title = {Mesura i geografia},
+  author = {Writer, Bea},
+  journal = {Journal original},
+  year = {2025},
+  doi = {10.1234/fixture},
+  url = {https://example.org/article}
+}
+
+@online{WebOnline2026,
+  title = institution # { — {SIG} i caf{\'e}},
+  author = {Garc{\'i}a, Ana},
+  year = {2026},
+  month = jan,
+  url = {https://example.org/online?x=1&y=2},
+  manual_url = {https://example.org/manual},
+  website = {https://example.org/site},
+  link = {https://example.org/not-an-alias}
+}
+
+@book{Book2024,
+  title = {Llibre estàndard},
+  author = {Rius, Joan},
+  publisher = {Edició},
+  year = {2024}
+}
+
+@legislation{Law2020,
+  title = {Norma de prova},
+  author = {{Autoritat}},
+  year = {2020},
+  url = {https://example.org/law}
+}
+"""
+
+
+class ManualContextBibliographyTests(unittest.TestCase):
+    """Use the real parser through Projection/export; no parser or resolver mock."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        fixture(self.root)
+        self.config = yaml.safe_load((self.root / "_config.yml").read_text())
+        self.manual = context._manual_builder(FACTORY)
+        write(self.root, "_bibliography/manual.bib", BIBLIOGRAPHY)
+
+    @contextmanager
+    def projection(self):
+        with context.Reader(self.root, max_bytes=context.MAX_FILE, max_total_bytes=context.MAX_TOTAL) as reader, tempfile.TemporaryDirectory() as temporary:
+            yield context.Projection(context.Snapshot(reader, Path(temporary)), self.manual, self.config, "ca", FACTORY)
+
+    def chapter(self, body):
+        write(self.root, "_chapters/ca/first.md", "---\ntitle: Primer\nref: first\nlang: ca\n---\n" + body)
+
+    def export_text(self, name="bibliography"):
+        result = context.export(self.root, FACTORY, name, language="ca")
+        manifest, files = unpack(result, self.root)
+        text = "".join(files[part["path"]].decode("utf-8") for part in manifest["chapters"][0]["sections"])
+        return result, manifest, files, text
+
+    def test_projection_preserves_keys_types_unicode_macros_fields_and_input_order(self):
+        with self.projection() as projection:
+            entries = projection.bibliography_entries()
+            self.assertEqual(list(entries), ["Standard2025", "WebOnline2026", "Book2024", "Law2020"])
+            self.assertEqual([row["ENTRYTYPE"] for row in entries.values()], ["article", "online", "book", "legislation"])
+            self.assertEqual([row["ID"] for row in entries.values()], list(entries))
+            online = entries["WebOnline2026"]
+            self.assertEqual(online["title"], "Institut Àrea — SIG i café")
+            self.assertEqual(online["author"], "García, Ana")
+            self.assertEqual(online["month"], "January")
+            self.assertEqual(online["url"], "https://example.org/online?x=1&y=2")
+            self.assertEqual(online["manual_url"], "https://example.org/manual")
+            self.assertEqual(online["website"], "https://example.org/site")
+            self.assertEqual(online["link"], "https://example.org/not-an-alias")
+            self.assertNotIn("journal", online)
+            self.assertEqual(entries["Standard2025"]["journal"], "Journal original")
+            self.assertEqual(entries["Book2024"]["publisher"], "Edició")
+            self.assertIs(projection.bibliography_entries(), entries)
+        self.assertEqual((self.root / "_bibliography/manual.bib").read_text(encoding="utf-8"), BIBLIOGRAPHY)
+
+    def test_fixture_export_resolves_multiple_mixed_citations_and_references(self):
+        self.chapter("Text català.\n\n{% cite @WebOnline2026 Standard2025 @WebOnline2026 Law2020 %}\n\n"
+                     "Literal `{% cite genuinelyMissing %}`.\n\n```liquid\n{% cite alsoMissing %}\n```\n")
+        result, manifest, files, text = self.export_text()
+        self.assertEqual(result["state"], "sealed")
+        self.assertFalse(result["publishes"])
+        self.assertIn("[WebOnline2026; Standard2025; WebOnline2026; Law2020]", text)
+        self.assertIn("`{% cite genuinelyMissing %}`", text)
+        self.assertIn("{% cite alsoMissing %}", text)
+        self.assertEqual(text.count("## References {#manual-context-references}"), 1)
+        for key in ("Law2020", "Standard2025", "WebOnline2026"):
+            self.assertEqual(text.count("- **" + key + "**:"), 1)
+        self.assertLess(text.index("- **Law2020**:"), text.index("- **Standard2025**:"))
+        self.assertLess(text.index("- **Standard2025**:"), text.index("- **WebOnline2026**:"))
+        self.assertNotIn("- **Book2024**:", text)
+        self.assertIn("Institut Àrea — SIG i café", text)
+        self.assertIn("García, Ana", text)
+        for link in ("[doi](<https://doi.org/10.1234/fixture>)", "[url](<https://example.org/online?x=1&y=2>)",
+                     "[manual_url](<https://example.org/manual>)", "[website](<https://example.org/site>)"):
+            self.assertIn(link, text)
+        receipt = json.loads((self.root / result["receipt"]).read_bytes())
+        self.assertEqual(receipt["inputs"]["_bibliography/manual.bib"], context.digest(BIBLIOGRAPHY.encode("utf-8")))
+        self.assertNotIn("_bibliography/manual.bib", manifest["files"])
+        self.assertEqual(set(files), set(manifest["files"]))
+
+    def test_fixture_bibliography_include_projects_all_entry_types(self):
+        self.chapter("{% include manual-bibliography.liquid %}\n")
+        _, _, _, text = self.export_text()
+        keys = ["Book2024", "Law2020", "Standard2025", "WebOnline2026"]
+        positions = [text.index("- **" + key + "**:") for key in keys]
+        self.assertEqual(positions, sorted(positions))
+        for key in keys:
+            self.assertEqual(text.count("- **" + key + "**:"), 1)
+        self.assertIn("Llibre estàndard", text)
+        self.assertIn("Norma de prova", text)
+        self.assertNotIn("{% include", text)
+
+    def test_genuinely_absent_citation_and_reference_keys_still_refuse(self):
+        self.chapter("{% cite WebOnline2026 genuinelyMissing %}\n")
+        with self.assertRaisesRegex(ValueError, "unknown manual citation key"):
+            context.export(self.root, FACTORY, "absent", language="ca")
+        self.assertFalse((self.root / "tmp/manual-context/absent").exists())
+        with self.projection() as projection:
+            self.assertIn("WebOnline2026", projection.bibliography_entries())
+            with self.assertRaisesRegex(ValueError, "Unknown citation key genuinelyMissing"):
+                projection.references(["genuinelyMissing"])
+
+    def test_real_duplicate_online_mixed_and_standard_entries_still_refuse(self):
+        self.chapter("{% cite WebOnline2026 %}\n")
+        for index, (key, kind) in enumerate((("WebOnline2026", "online"), ("WebOnline2026", "book"), ("Book2024", "book"))):
+            with self.subTest(key=key, kind=kind):
+                write(self.root, "_bibliography/manual.bib", BIBLIOGRAPHY + "\n@" + kind + "{" + key + ", title={Duplicate}, year={2026}}\n")
+                name = "duplicate-" + str(index)
+                with self.assertRaisesRegex(ValueError, "duplicate keys or exceeds its bound"):
+                    context.export(self.root, FACTORY, name, language="ca")
+                self.assertFalse((self.root / ("tmp/manual-context/" + name)).exists())
+
+    def test_missing_titles_and_unsafe_reference_urls_still_refuse(self):
+        self.chapter("{% cite WebOnline2026 %}\n")
+        cases = (("unsafe-url", "@online{WebOnline2026, title={Web}, url={file:///etc/passwd}}", "unsupported url URL"),
+                 ("missing-title", "@online{WebOnline2026, author={Writer, A}, year={2026}}", "has no title"))
+        for name, bibliography, error in cases:
+            with self.subTest(name=name):
+                write(self.root, "_bibliography/manual.bib", bibliography)
+                with self.assertRaisesRegex(ValueError, error):
+                    context.export(self.root, FACTORY, name, language="ca")
+                self.assertFalse((self.root / ("tmp/manual-context/" + name)).exists())
+
+    def test_real_online_entries_keep_the_5000_entry_bound(self):
+        bibliography = "".join("@online{web" + str(index) + ", title={Resource}}\n" for index in range(5000))
+        write(self.root, "_bibliography/manual.bib", bibliography)
+        with self.projection() as projection:
+            entries = projection.bibliography_entries()
+            self.assertEqual(len(entries), 5000)
+            self.assertEqual(list(entries)[-1], "web4999")
+            self.assertTrue(all(row["ENTRYTYPE"] == "online" for row in entries.values()))
+        write(self.root, "_bibliography/manual.bib", bibliography + "@online{web5000, title={Resource}}\n")
+        with self.projection() as projection:
+            with self.assertRaisesRegex(ValueError, "duplicate keys or exceeds its bound"):
+                projection.bibliography_entries()
+
+
+class ManualContextMarkdownHTMLTests(unittest.TestCase):
+    """Real CommonMark/HTML boundary; no parser, HTML guard or exporter mock."""
+
+    URL = "https://example.org/àrea/online?onload=one&onfocus=two&x=1"
+    LINK = "[Consulta](<https://example.org/online?x=1&y=2>)"
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        fixture(self.root)
+        self.config = yaml.safe_load((self.root / "_config.yml").read_text())
+        self.manual = context._manual_builder(FACTORY)
+
+    @contextmanager
+    def projection(self):
+        with context.Reader(self.root, max_bytes=context.MAX_FILE, max_total_bytes=context.MAX_TOTAL) as reader, tempfile.TemporaryDirectory() as temporary:
+            yield context.Projection(context.Snapshot(reader, Path(temporary)), self.manual, self.config, "ca", FACTORY)
+
+    def projected(self, body):
+        with self.projection() as projection:
+            text = projection.text(body, "_chapters/ca/first.md")
+            return text, list(projection.figures.values()), dict(projection.files)
+
+    def test_markdown_destinations_autolinks_and_safe_HTML_keep_exact_bytes(self):
+        body = (self.LINK + '\n\n[Àrea](<' + self.URL + '>)\n\n<' + self.URL + '>\n\n'
+                'Text URL: https://example.org/online?once=1&onload=2&x=3\n\n'
+                '[Referència][ref]\n\n[ref]: <' + self.URL + '>\n\n'
+                'Text <a href="' + self.URL + '">enllaç HTML real</a>.\n\n'
+                '<div data-url="' + self.URL + '">Text & més text.</div>\n')
+        for ending in ("LF", "CRLF"):
+            with self.subTest(ending=ending):
+                original = body if ending == "LF" else body.replace("\n", "\r\n")
+                text, figures, files = self.projected(original)
+                self.assertEqual(text.encode("utf-8"), original.encode("utf-8"))
+                self.assertEqual(figures, [])
+                self.assertEqual(files, {})
+
+    def test_active_HTML_tags_remain_refused_beside_valid_links_inline_and_block(self):
+        tags = ("script", "iframe", "object", "embed", "svg", "source", "video", "audio", "link", "style")
+        for tag in tags:
+            for kind in ("inline", "block"):
+                with self.subTest(tag=tag, kind=kind):
+                    html = "<" + tag + ">content</" + tag + ">"
+                    body = self.LINK + " " + html + "\n" if kind == "inline" else self.LINK + "\n\n" + html + "\n"
+                    with self.assertRaisesRegex(ValueError, "Unsupported active/external HTML component"):
+                        self.projected(body)
+
+    def test_HTML_attribute_guards_remain_refused_beside_valid_links(self):
+        attributes = ('onclick="run()"', 'OnLoad="run()"', 'online="still-an-on-prefix"',
+                      'srcset="assets/img/map.png 1x"', 'poster="assets/img/map.png"',
+                      'style="background: url(https://example.org/image.png)"',
+                      'style="background: URL(https://example.org/image.png)"')
+        for attribute in attributes:
+            for kind in ("inline", "block"):
+                with self.subTest(attribute=attribute, kind=kind):
+                    html = "<span " + attribute + ">text</span>"
+                    body = self.LINK + " " + html + "\n" if kind == "inline" else self.LINK + "\n\n<div>\n" + html + "\n</div>\n"
+                    with self.assertRaisesRegex(ValueError, "Unsupported active/external HTML component"):
+                        self.projected(body)
+
+    def test_incomplete_real_HTML_blocks_fail_closed_even_beside_a_valid_link(self):
+        incomplete = ('<script', '<div>\n<img src="assets/img/map.png"\n',
+                      '<div>\n<!-- unfinished', '<div>\n<span onclick="run()"')
+        for html in incomplete:
+            with self.subTest(html=html):
+                with self.assertRaisesRegex(ValueError, "Malformed HTML component"):
+                    self.projected(self.LINK + "\n\n" + html)
+
+    def test_local_HTML_images_preserve_metadata_closure_and_real_fixture_receipt(self):
+        inline = '<img src="assets/img/map.png" alt="Alt &amp; `a&quot;b`" title="Caption `a&amp;lt;b`" data-caption-source="Credit `c&amp;d`">'
+        block = ('<div>\n<img\n src="assets/img/map.png"\n alt="Alt &amp; `a&quot;b`"\n'
+                 ' title="Caption `a&amp;lt;b`"\n data-caption-source="Credit `c&amp;d`"\n>\n</div>')
+        figure_ids = []
+        for kind, html in (("inline", "Text " + inline), ("block", block)):
+            with self.subTest(kind=kind):
+                body = self.LINK + "\n\n" + html + "\n\n<" + self.URL + ">\n"
+                write(self.root, "_chapters/ca/first.md", "---\ntitle: First\nref: first\nlang: ca\n---\n" + body)
+                result = context.export(self.root, FACTORY, "image-" + kind, language="ca")
+                manifest, files = unpack(result, self.root)
+                text = "".join(files[part["path"]].decode("utf-8") for part in manifest["chapters"][0]["sections"])
+                figure, = manifest["figures"]
+                figure_ids.append(figure["id"])
+                self.assertEqual((figure["alt"], figure["caption"], figure["credits"]),
+                                 ('Alt & `a"b`', 'Caption `a&lt;b`', 'Credit `c&d`'))
+                self.assertEqual(figure["source"], {"path": "assets/img/map.png", "sha256": context.digest((self.root / "assets/img/map.png").read_bytes())})
+                self.assertEqual(figure["resolution"], {"kind": "static", "edited": False})
+                self.assertEqual(files[figure["path"]], (self.root / "assets/img/map.png").read_bytes())
+                self.assertIn(self.LINK, text)
+                self.assertIn("<" + self.URL + ">", text)
+                self.assertIn('<img src="/figures/', text)
+                self.assertNotIn("UNALTRAWEBEXPORTPROTECTED", text)
+                receipt_bytes = (self.root / result["receipt"]).read_bytes()
+                self.assertEqual(context.digest(receipt_bytes), result["receipt_sha256"])
+                self.assertEqual(json.loads(receipt_bytes)["files"], manifest["files"])
+                self.assertFalse(result["publishes"])
+        self.assertEqual(figure_ids[0], figure_ids[1])
+
+    def test_HTML_image_unique_src_and_path_confinement_still_refuse(self):
+        images = ('<img alt="Missing src">',
+                  '<img src="assets/img/map.png" src="assets/img/map.png">',
+                  '<img src="practiques/private.png">', '<img src="../outside.png">',
+                  '<img src="https://example.org/online?x=1&y=2">', '<img src="assets/img/absent.png">')
+        for image in images:
+            with self.subTest(image=image):
+                with self.assertRaises((ValueError, RuntimeError)):
+                    self.projected(self.LINK + "\n\n" + image + "\n")
+        (self.root / "assets/img/link.png").symlink_to(self.root / "assets/img/map.png")
+        with self.assertRaises((ValueError, RuntimeError)):
+            self.projected(self.LINK + '\n\n<img src="assets/img/link.png">\n')
+
+    def test_inline_fenced_indented_and_unclosed_HTML_examples_remain_literal(self):
+        image = '<img src="assets/img/map.png" alt="Literal">'
+        body = ('`' + image + '`\n\n```html\n<script onclick="run()">literal</script>\n'
+                + self.LINK + '\n```\n\n    <iframe src="https://example.org/"></iframe>\n'
+                '    {% cite notAReference %}\n\n```html\n' + image + '\n'
+                '<style>literal</style>\n' + self.LINK + '\n')
+        text, figures, files = self.projected(body)
+        self.assertEqual(text, body)
+        self.assertEqual(figures, [])
+        self.assertEqual(files, {})
+
+    def test_real_image_does_not_replace_identical_inline_or_fenced_literals(self):
+        image = '<img src="assets/img/map.png" alt="Alt" title="Caption">'
+        body = self.LINK + "\n\n`" + image + "`\n\n" + image + "\n\n```html\n" + image + "\n```\n"
+        text, figures, files = self.projected(body)
+        self.assertEqual(text.count(image), 2)
+        self.assertIn("`" + image + "`", text)
+        self.assertIn("```html\n" + image + "\n```", text)
+        self.assertIn(self.LINK, text)
+        self.assertEqual(text.count('<img src="/figures/'), 1)
+        self.assertEqual(len(figures), 1)
+        self.assertEqual(len(files), 1)
+
+
+    SPAN_ENDINGS = (("lf", ("\n",)), ("crlf", ("\r\n",)), ("cr", ("\r",)),
+                    ("mixed", ("\r\n", "\n", "\r")))
+
+    def span_endings(self, text, endings):
+        parts = text.split("\n")
+        rendered = "".join(part + (endings[index % len(endings)] if index < len(parts) - 1 else "")
+                           for index, part in enumerate(parts))
+        self.assert_span_lines(text, rendered)
+        if len(endings) == 1:
+            self.assertEqual(rendered, text.replace("\n", endings[0]))
+        return rendered
+
+    def assert_span_lines(self, template, actual):
+        # Test oracle only: return/use the original generated bytes, never this
+        # comparison view as input or as rewritten exporter output.
+        self.assertNotIn("\r", template)
+        logical = actual.replace("\r\n", "\n").replace("\r", "\n")
+        self.assertEqual(logical, template)
+        physical_breaks = actual.count("\r") + actual.count("\n") - actual.count("\r\n")
+        self.assertEqual(physical_breaks, template.count("\n"))
+        self.assertEqual([index for index, line in enumerate(logical.split("\n")) if not line],
+                         [index for index, line in enumerate(template.split("\n")) if not line])
+
+    def span_canonical_image(self, figure):
+        return ('<img src="/' + figure["path"] + '" alt="' + html.escape(figure["alt"], quote=True)
+                + '" title="' + html.escape(figure["caption"], quote=True) + '">')
+
+    def span_include(self, body):
+        raw = body.encode("utf-8")
+        write(self.root, "_includes/spans.html", raw)
+        result = self.projected("{% include spans.html %}")
+        self.assertEqual((self.root / "_includes/spans.html").read_bytes(), raw)
+        return result
+
+    def test_include_multiline_image_endings_export_closure_and_receipt(self):
+        template = ('<div>\n<img\n src="assets/img/map.png"\n'
+                    ' alt="Àrea &amp; mapa"\n title="Peu de prova"\n>\n</div>\n')
+        figure_ids = []
+        for name, endings in self.SPAN_ENDINGS:
+            with self.subTest(ending=name):
+                source = self.span_endings(template, endings)
+                raw = source.encode("utf-8")
+                if name == "crlf":
+                    self.assertEqual(context.digest(raw), "7e4d65ad9a124512e636fae6eb749a1df4d5ae5cecf7bcb2ee04c651b822e0ee")
+                write(self.root, "_includes/multiline.html", raw)
+                write(self.root, "_chapters/ca/first.md", "---\ntitle: First\nref: first\nlang: ca\n---\n{% include multiline.html %}\n")
+                result = context.export(self.root, FACTORY, "spans-" + name, language="ca")
+                manifest, files = unpack(result, self.root)
+                text = "".join(files[part["path"]].decode("utf-8") for part in manifest["chapters"][0]["sections"])
+                figure, = manifest["figures"]
+                figure_ids.append(figure["id"])
+                first, last = source.index("<img"), source.index(">", source.index("<img")) + 1
+                self.assertEqual(text.encode("utf-8"), (source[:first] + self.span_canonical_image(figure) + source[last:] + "\n").encode("utf-8"))
+                self.assertEqual((figure["alt"], figure["caption"], figure["credits"]), ("Àrea & mapa", "Peu de prova", ""))
+                self.assertEqual((self.root / "_includes/multiline.html").read_bytes(), raw)
+                self.assertEqual(files[figure["path"]], (self.root / "assets/img/map.png").read_bytes())
+                self.assertEqual(set(files), set(manifest["files"]))
+                for path, data in files.items():
+                    self.assertEqual(manifest["files"][path], {"sha256": context.digest(data), "size_bytes": len(data)})
+                receipt_raw = (self.root / result["receipt"]).read_bytes()
+                receipt = json.loads(receipt_raw)
+                self.assertEqual(context.digest(receipt_raw), result["receipt_sha256"])
+                self.assertEqual(receipt["files"], manifest["files"])
+                self.assertEqual(receipt["inputs"]["_includes/multiline.html"], context.digest(raw))
+                self.assertFalse(result["publishes"])
+        self.assertEqual(len(set(figure_ids)), 1)
+
+    def test_repeated_tags_project_only_original_HTML_spans_not_literal_copies(self):
+        short = '<img src="assets/img/map.png" alt="Alt" title="Peu">'
+        multiline = '<img\n src="assets/img/map.png"\n alt="Alt"\n title="Peu"\n>'
+        other = '<img src="assets/img/map.png" alt="Other" title="Other" />'
+        chunks = [
+            ("`" + multiline + "`\r\n\r\n", None),
+            ("\\" + short + " beside ", None), (short, "Alt"), ("\n\n<div>\r\n", None),
+            (multiline, "Alt"), ("\r\n", None), (multiline.replace("\n", "\r\n"), "Alt"),
+            ("\r\n", None), (other, "Other"), ("\r\n</div>\n\n", None),
+            ("```html\n" + short + "\n" + multiline + "\n```\n\n", None),
+            ("    " + short + "\r\n\r\n", None),
+            ("```html\r\n" + short + "\r\n" + multiline + "\r\n", None),
+        ]
+        body, spans = "", []
+        for chunk, alt in chunks:
+            if alt:
+                spans.append((len(body), len(body) + len(chunk), alt))
+            body += chunk
+        with self.projection() as projection:
+            text = projection.html_images(body)
+            figures = list(projection.figures.values())
+            self.assertEqual([figure["alt"] for figure in figures], ["Alt", "Other"])
+            by_alt = {figure["alt"]: figure for figure in figures}
+            expected = body
+            for first, last, alt in reversed(spans):
+                expected = expected[:first] + self.span_canonical_image(by_alt[alt]) + expected[last:]
+            self.assertEqual(text.encode("utf-8"), expected.encode("utf-8"))
+            self.assertEqual(len(projection.files), 2)
+            self.assertEqual(text.count('<img src="/figures/'), 4)
+
+    def test_include_code_and_markdown_bytes_survive_each_admitted_ending(self):
+        image = '<img\n src="assets/img/map.png"\n alt="Àrea &amp; `code`"\n title="Peu `a&amp;lt;b`"\n>'
+        short = '<img src="assets/img/map.png" alt="Literal">'
+        prefix = ("Àrea exacta. " + self.LINK + "\n\n<" + self.URL + ">\n\n`" + short
+                  + "` i `{% cite missing %}`.\n\n```html\n" + image + "\n```\n\n")
+        suffix = ("\n\n    " + short + "\n    {% include absent.md %}\n\n```html\n" + image
+                  + "\n<script onclick=\"run()\">literal</script>\n{% cite absent %}\n")
+        for name, endings in self.SPAN_ENDINGS:
+            with self.subTest(ending=name):
+                before, tag, after = (self.span_endings(value, endings) for value in (prefix + "<div>\n", image, "\n</div>" + suffix))
+                self.assert_span_lines(prefix + "<div>\n" + image + "\n</div>" + suffix, before + tag + after)
+                text, figures, files = self.span_include(before + tag + after)
+                figure, = figures
+                expected = before + self.span_canonical_image(figure) + after
+                self.assertEqual(text.encode("utf-8"), expected.encode("utf-8"))
+                self.assertEqual((figure["alt"], figure["caption"]), ("Àrea & `code`", "Peu `a&lt;b`"))
+                self.assertEqual(len(files), 1)
+
+    def test_inline_HTML_spans_in_headings_quotes_lists_and_reference_labels(self):
+        image = '<img src="assets/img/map.png" alt="Alt" title="Peu">'
+        pieces = ["# Títol ", " final ###\r\n\r\n> Citació ", "\r\n\r\n- Element ",
+                  "\r\n\r\n[", " label][ref]\n\n[ref]: <" + self.URL + ">\r\n\r\n" + self.LINK + "\n"]
+        body = image.join(pieces)
+        text, figures, files = self.projected(body)
+        figure, = figures
+        self.assertEqual(text.encode("utf-8"), self.span_canonical_image(figure).join(pieces).encode("utf-8"))
+        self.assertEqual(len(files), 1)
+
+    def test_active_mixed_and_incomplete_HTML_in_byte_includes_still_refuse(self):
+        cases = [
+            ('<div>\n<iframe src="https://example.org/"></iframe>\n</div>', "Unsupported active"),
+            ('<div>\n<span\n onclick="run()">text</span>\n</div>', "Unsupported active"),
+            ('<div>\n<img\n src="assets/img/map.png"\n srcset="assets/img/map.png 1x">\n</div>', "Unsupported active"),
+            ('<div>\n<img\n src="assets/img/map.png"\n poster="assets/img/map.png">\n</div>', "Unsupported active"),
+            ('<div>\n<span\n style="background:URL(https://example.org/image)">text</span>\n</div>', "Unsupported active"),
+            ('<div>\n<img\n src="assets/img/map.png"\n src="assets/img/map.png">\n</div>', "exactly one literal src"),
+            ('<div>\n<img\n src="assets/img/map.png"\n', "Malformed HTML"),
+            ('<div>\n<span\n onload="run()"', "Malformed HTML"),
+        ]
+        for name, endings in self.SPAN_ENDINGS:
+            for body, error in cases:
+                with self.subTest(ending=name, html=body):
+                    source = self.span_endings(self.LINK + "\n\n" + body, endings)
+                    with self.assertRaisesRegex(ValueError, error):
+                        self.span_include(source)
+
+    def test_multiline_attribute_metadata_uses_original_endings_and_decodes_once(self):
+        template = ('<div>\n<img\n src="assets/img/map.png"\n alt="Àrea &amp;\nsegon &amp;lt;"\n'
+                    ' title="Peu `a&amp;lt;b`"\n data-caption-source="Crèdit &amp; `c&amp;d`"\n>\n</div>\n')
+        for name, endings in self.SPAN_ENDINGS:
+            with self.subTest(ending=name):
+                source = self.span_endings(template, endings)
+                text, figures, files = self.span_include(source)
+                figure, = figures
+                begin = source.index('alt="') + len('alt="')
+                alt = html.unescape(source[begin:source.index('"', begin)])
+                self.assertEqual((figure["alt"], figure["caption"], figure["credits"]),
+                                 (alt, "Peu `a&lt;b`", "Crèdit & `c&d`"))
+                key = context.digest(context.canonical(["assets/img/map.png", alt, "Peu `a&lt;b`", "Crèdit & `c&d`"]))
+                self.assertEqual((figure["id"], figure["path"]), ("figure-" + key, "figures/" + key + ".png"))
+                self.assertEqual(list(files), [figure["path"]])
+                first, last = source.index("<img"), source.index(">", source.index("<img")) + 1
+                self.assertEqual(text.encode("utf-8"), (source[:first] + self.span_canonical_image(figure) + source[last:]).encode("utf-8"))
+
+
+    def test_bare_multiline_image_fixture_is_text_and_preserves_exact_bytes(self):
+        image = '<img\n src="assets/img/map.png"\n alt="Àrea &amp; `code`"\n title="Peu `a&amp;lt;b`"\n>'
+        short = '<img src="assets/img/map.png" alt="Literal">'
+        prefix = ("Àrea exacta. " + self.LINK + "\n\n<" + self.URL + ">\n\n`" + short
+                  + "` i `{% cite missing %}`.\n\n```html\n" + image + "\n```\n\n")
+        suffix = ("\n\n    " + short + "\n    {% include absent.md %}\n\n```html\n" + image
+                  + "\n<script onclick=\"run()\">literal</script>\n{% cite absent %}\n")
+        for name, endings in self.SPAN_ENDINGS:
+            with self.subTest(ending=name):
+                before, tag, after = (self.span_endings(value, endings) for value in (prefix, image, suffix))
+                body = before + tag + after
+                self.assert_span_lines(prefix + image + suffix, body)
+                if name == "lf":
+                    self.assertEqual(context.digest(body.encode("utf-8")), "9ceb4e4becdacced7fb4804c71b1297764184bac747848752b74082a79d2774a")
+                tokens = context.MarkdownIt("commonmark").parse(body)
+                self.assertTrue(any(token.type == "blockquote_open" for token in tokens))
+                self.assertFalse(any(token.type == "html_block" or
+                                     any(child.type == "html_inline" for child in token.children or [])
+                                     for token in tokens))
+                text, figures, files = self.span_include(body)
+                self.assertEqual(text.encode("utf-8"), body.encode("utf-8"))
+                self.assertEqual(figures, [])
+                self.assertEqual(files, {})
+
+
+    def test_generated_endings_preserve_complete_text_and_fragment_join_lines(self):
+        template = ('Àrea\n\n<div>\n<img\n src="assets/img/map.png" alt="Mapa"\n>\n</div>\n\n'
+                    '    {% include absent.md %}\n\n```html\nLiteral\n```\n')
+        image_start = template.index("<img")
+        cuts = sorted({0, len(template), image_start, template.index(">", image_start) + 1,
+                       template.index("</div>"), *[index + 1 for index, char in enumerate(template) if char == "\n"]})
+        for name, endings in self.SPAN_ENDINGS:
+            for first in cuts:
+                for last in cuts:
+                    if first > last:
+                        continue
+                    with self.subTest(ending=name, first=first, last=last):
+                        parts = (template[:first], template[first:last], template[last:])
+                        complete = "".join(self.span_endings(part, endings) for part in parts)
+                        self.assert_span_lines(template, complete)
+                        if name == "mixed":
+                            self.assertIn("\r\n", complete)
+                            bare_breaks = complete.replace("\r\n", "")
+                            self.assertIn("\r", bare_breaks)
+                            self.assertIn("\n", bare_breaks)
+                        else:
+                            self.assertEqual(complete, template.replace("\n", endings[0]))
+
+    def test_historical_bad_mixed_bytes_lose_separators_and_expose_include(self):
+        # Exact WEB27 negative bytes, not regenerated with the repaired table.
+        raw = bytes.fromhex((
+            "c380726561206578616374612e205b436f6e73756c74615d283c68747470733a2f2f6578616d706c"
+            "652e6f72672f6f6e6c696e653f783d3126793d323e290d0a0d3c68747470733a2f2f6578616d706c"
+            "652e6f72672fc3a07265612f6f6e6c696e653f6f6e6c6f61643d6f6e65266f6e666f6375733d7477"
+            "6f26783d313e0a0d0a603c696d67207372633d226173736574732f696d672f6d61702e706e672220"
+            "616c743d224c69746572616c223e60206920607b252063697465206d697373696e6720257d602e0d"
+            "0a60606068746d6c0d0a3c696d670d207372633d226173736574732f696d672f6d61702e706e6722"
+            "0a20616c743d22c3807265612026616d703b2060636f646560220d0a207469746c653d2250657520"
+            "606126616d703b6c743b6260220d3e0a6060600d0a0d3c6469763e0a3c696d670d0a207372633d22"
+            "6173736574732f696d672f6d61702e706e67220d20616c743d22c3807265612026616d703b206063"
+            "6f646560220a207469746c653d2250657520606126616d703b6c743b6260220d0a3e0d0a3c2f6469"
+            "763e0d0a202020203c696d67207372633d226173736574732f696d672f6d61702e706e672220616c"
+            "743d224c69746572616c223e0d0a202020207b2520696e636c75646520616273656e742e6d642025"
+            "7d0d0a60606068746d6c0d0a3c696d670d207372633d226173736574732f696d672f6d61702e706e"
+            "67220a20616c743d22c3807265612026616d703b2060636f646560220d0a207469746c653d225065"
+            "7520606126616d703b6c743b6260220d3e0a3c736372697074206f6e636c69636b3d2272756e2829"
+            "223e6c69746572616c3c2f7363726970743e0d0a7b25206369746520616273656e7420257d0d"
+        ))
+        self.assertEqual(context.digest(raw), "32fb4168a3cd4eede6f91903cf3ccc4c1cd2f2285d094e0bdd72737148d88b84")
+        bad = raw.decode("utf-8")
+        logical = bad.replace("\r\n", "\n").replace("\r", "\n")
+        self.assertEqual(logical.count("\n"), 30)
+        self.assertNotEqual(logical.count("\n"), 33)
+        self.assertIn('</div>\n    <img src="assets/img/map.png"', logical)
+        self.assertNotIn('</div>\n\n    <img src="assets/img/map.png"', logical)
+        absent = "{% include absent.md %}"
+        tokens = context.MarkdownIt("commonmark").parse(bad)
+        self.assertEqual(sum(token.type == "html_block" and absent in token.content for token in tokens), 1)
+        self.assertFalse(any(token.type in {"code_block", "fence"} and absent in token.content for token in tokens))
+        examples = []
+        def protect(match):
+            examples.append(match[0])
+            return f"WEB28CODE{len(examples)-1}TOKEN"
+        protected = context.protect_code_blocks(bad, protect)
+        protected = self.manual.MARKDOWN_INLINE_CODE_RE.sub(protect, protected)
+        self.assertIn(absent, protected)
+        self.assertFalse(any(absent in example for example in examples))
+        self.assertFalse((self.root / "_includes/absent.md").exists())
 
 
 if __name__ == "__main__":
