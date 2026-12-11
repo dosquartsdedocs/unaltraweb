@@ -47,6 +47,16 @@ def copies(request, control):
     return rows
 
 
+def delivery_path(request):
+    """Explicit transport-relative path, never a source path or renamed ZIP."""
+    filename = Path(request["archive"]["path"]).name
+    selected = request.get("delivery_path", filename)
+    h.safe_path(selected)
+    require(Path(selected).name == filename, "delivery-filename")
+    h.unique_paths([selected, "artifact.json", "product.json", "delivery.json"])
+    return selected
+
+
 def inspect_zip(workspace, archive_pin, request, evidence):
     from .practice_editions import check_zip_directory, verify_zip_inventory
     with opened(workspace, archive_pin["path"]) as source:
@@ -95,6 +105,7 @@ def plan(project: Path, request_path: str, sha256: str):
         require(actual == sha256, "request-pin")
         request = h.parse_json(raw)
         shape(request, SCHEMA)
+        delivery_path(request)
         repository = consumer_repository(project, request["consumer_repository"])
         destination = Path(h.safe_path(request["snapshot"]))
         require(destination.as_posix().startswith(ROOT + "/") and len(destination.parts) >= 4, "snapshot-namespace")
@@ -243,7 +254,7 @@ def artifact(workspace, project, path, expected):
     files, _ = workspace.inventory(base)
     require(files == {"admission.json", "receipt.json", *[row["path"] for row in expected_copies]}, "snapshot-inventory")
     workspace.recheck()
-    return {"source": source, "row": {"path": Path(source).name, "sha256": request["archive"]["sha256"], "bytes": request["archive"]["bytes"]},
+    return {"source": source, "row": {"path": delivery_path(request), "sha256": request["archive"]["sha256"], "bytes": request["archive"]["bytes"]},
             "classification": request["classification"], "archive_id": request["archive_id"], "consumer_repository": payload["consumer_repository"], "truth": dict(TRUTH)}
 
 

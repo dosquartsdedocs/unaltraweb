@@ -220,6 +220,14 @@ def main() -> int:
              "            assert 'Unsupported manual receipt delivery layout' in str(exc), str(exc)\n"
              "        else:\n"
              "            raise AssertionError('Unsupported layout admitted by installed wheel')\n"], cwd=temp)
+        run([str(python), "-I", "-B", "-c",
+             "import json; from importlib.resources import files; "
+             "from unaltraweb_mcp import original_archive as a; "
+             "s=json.loads(files('unaltraweb_mcp').joinpath('original-private-archive-v1.schema.json').read_text()); "
+             "assert s['properties']['delivery_path']=={'type':'string','minLength':1,'maxLength':512}; "
+             "r={'archive':{'path':'source/original.zip'},'delivery_path':'dades/edition/alumnat/original.zip'}; "
+             "assert a.delivery_path(r)==r['delivery_path']; "
+             "assert a.delivery_path({'archive':r['archive']})=='original.zip'"], cwd=temp)
         intake_help = run([str(environment / "bin/unaltraweb-retained-intake"), "--help"], cwd=temp).stdout
         if "--expected-plan-sha256" not in intake_help or "snapshot" not in intake_help:
             raise RuntimeError("Installed private retained-intake CLI is missing its local reviewed-plan interface")

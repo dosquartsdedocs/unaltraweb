@@ -102,6 +102,12 @@ parsed as bounded data. Optional `member_references` pins exact regular members:
 {"role":"provenance","path":"starter/README.md","sha256":"<exact member SHA>"}
 ```
 
+For checksum evidence without a supported text suffix, the selected file's
+basename must be exactly `SHA256SUMS`. Use a path such as
+`checksums/city/SHA256SUMS`, retaining the original bytes and hash.
+`city.SHA256SUMS` is not that basename. A new versioned request must select the
+actual local evidence path; do not edit an admission or receipt to repair it.
+
 Complete member hashes are freshly observed, not represented as an old seal.
 Optional checksum references explicitly name origin, scope and reference base:
 
@@ -168,7 +174,41 @@ The source-free local sidecar/native format is
 explicit new-byte-admission/no-original-seal/no-approval/no-reopen/science/offline
 qualification. Original body/path/script/README/worker/proof evidence is not
 exported as control metadata. All sidecars/inventories/receipts/delivery seals and
-attempts stay local; only `<explicit-prefix>/<original-filename>.zip` is stored.
+attempts stay local. By default, only
+`<explicit-prefix>/<original-filename>.zip` is stored.
+
+### Explicit nested transport paths
+
+Source producers also accept an optional `delivery_path` in the versioned
+original-archive request:
+
+```json
+"delivery_path": "datasets/edition/student/original-starter.zip"
+```
+
+This is relative to the selected target prefix, not to the source directory or
+bucket root. Its basename must exactly equal the original ZIP filename. It must
+be a normalized, confined path of at most 512 characters, without control-file
+collisions; the complete S3 key still has its existing 1024-byte UTF-8 limit.
+Absent this field, the original basename-only behavior is unchanged.
+
+The three paths remain distinct:
+
+- `archive.path` selects the exact existing local ZIP.
+- The admission snapshot keeps it at `files/<original-filename>.zip`.
+- `delivery_path` selects the product/stage output path. Its remote key is
+  `<unchanged-target-prefix>/<delivery_path>`.
+
+The request, reviewed plan, admission, receipt, product and local delivery seal
+bind this selection. Nested stage directories use the existing no-follow,
+create-only helpers and exact expected inventories. Bytes, original filename,
+ZIP members, native family, classification and private-only storage guards are
+unchanged. No policy, binding, credential or remote state is modified.
+
+This source capability needs an explicitly qualified producer containing the
+updated schema and exporter. The immutable published 0.9.1 caller remains
+basename-only and rejects the new request field. A source change is not a new
+Release, installed consumer selection or permission to replace that caller.
 
 Existing conditional create/reuse, refusal of different object/header collisions,
 native byte/header/private ACL readback and no-replay/tamper/uncertainty guards are
