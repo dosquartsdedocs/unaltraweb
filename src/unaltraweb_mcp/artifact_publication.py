@@ -190,6 +190,12 @@ def stage_paths(manifest, layout):
     return {"product.json", *[row["path"] for row in manifest["files"]]} | ({"delivery.json"} if layout == "files-v1" else set())
 
 
+def stage_directories(manifest, layout):
+    paths = stage_paths(manifest, layout)
+    h.unique_paths(sorted(paths))
+    return {parent.as_posix() for path in paths for parent in Path(path).parents if parent != Path(".")}
+
+
 def plan(project: Path, config: str, sha256: str, artifact: str, *, staged=None, manifest_sha256=None):
     selection = load(project, config, sha256)
     require(artifact in selection["artifacts"], "Artifact has no explicit storage policy")
@@ -237,7 +243,7 @@ def plan(project: Path, config: str, sha256: str, artifact: str, *, staged=None,
         require(who != "docent" or route["audience"] in {"teacher", "private"}, "Teacher artifacts cannot be reclassified as student/public")
         require(who != "alumnat" or route["audience"] in ({"student", "private"} if retained else {"student", "public", "private"}), "Student artifact audience differs from its native recipient")
         h.safe_path(row["path"])
-        require(Path(row["path"]).name == row["path"] and row["path"].endswith("." + route["format"]), "Invalid native delivery filename")
+        require((original or Path(row["path"]).name == row["path"]) and row["path"].endswith("." + route["format"]), "Invalid native delivery filename")
         actual, size, _ = workspace.read(source, MAX_FILE)
         require(type(row["bytes"]) is int and (actual, size) == (row["sha256"], row["bytes"]), "Practice artifact bytes differ from their native seal")
         _, _, site_raw = workspace.read("_config.yml", 1024**2, collect=True)
@@ -290,7 +296,8 @@ def plan(project: Path, config: str, sha256: str, artifact: str, *, staged=None,
             require(retained["producer"]["name"] == "unaltraweb" and all(retained[key] == value for key, value in manifest.items() if key != "producer"),
                     "Retained product differs from the selected native artifact")
             files, directories = workspace.inventory(staged)
-            require(not directories and files == stage_paths(retained, layout), "Unexpected stage files/layout; create and review an explicit layout-bound stage")
+            require(directories == stage_directories(retained, layout) and files == stage_paths(retained, layout),
+                    "Unexpected stage files/layout; create and review an explicit layout-bound stage")
             if layout == "files-v1":
                 _, _, seal = workspace.read(staged + "/delivery.json", 65536, collect=True)
                 require(seal == delivery_seal(retained, manifest_sha256), "Retained files-v1 local delivery seal changed")
@@ -328,11 +335,17 @@ def stage(project: Path, config: str, sha256: str, artifact: str, destination: s
         directory = os.open(stage_name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=parent)
         try:
             row = prepared["manifest"]["files"][0]
-            fd = os.open(row["path"], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=directory)
-            with os.fdopen(fd, "wb") as output:
-                _copy_selected(workspace, {**row, "source": prepared["source"]}, output)
-                output.flush()
-                os.fsync(output.fileno())
+            output_path = Path(row["path"])
+            folder = fs._open_directory(directory, output_path.parent, create=True)
+            try:
+                fd = os.open(output_path.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
+                with os.fdopen(fd, "wb") as output:
+                    _copy_selected(workspace, {**row, "source": prepared["source"]}, output)
+                    output.flush()
+                    os.fsync(output.fileno())
+                os.fsync(folder)
+            finally:
+                os.close(folder)
             write_new(directory, "artifact.json", prepared["metadata"].encode())
             write_new(directory, "product.json", canonical(prepared["manifest"]))
             if prepared["publication"].get("delivery_layout") == "files-v1":
@@ -386,7 +399,8 @@ def transfer(project, config, sha256, artifact, staged, manifest_sha256, *, auth
         actual, _, raw = workspace.read(staged + "/product.json", 1024**2, collect=True)
         require(actual == manifest_sha256 and strict_json(raw.decode()) == prepared["manifest"], "Staged product manifest changed")
         files, directories = workspace.inventory(staged)
-        require(not directories and files == stage_paths(prepared["manifest"], layout), "Unexpected staged artifact files/layout")
+        require(directories == stage_directories(prepared["manifest"], layout) and files == stage_paths(prepared["manifest"], layout),
+                "Unexpected staged artifact files/layout")
         local_records = [*prepared["manifest"]["files"], {"path": "product.json", "sha256": actual, "bytes": len(raw), "media_type": "application/json", "role": "evidence"}]
         if layout == "files-v1":
             seal = delivery_seal(prepared["manifest"], manifest_sha256)
@@ -410,8 +424,9 @@ def transfer(project, config, sha256, artifact, staged, manifest_sha256, *, auth
             if attempt:
                 attempt.record("preflight-verified")
             for row in records:
-                with workspace.directory(staged) as directory:
-                    descriptor = os.open(row["path"], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+                output_path = Path(row["path"])
+                with workspace.directory((Path(staged) / output_path.parent).as_posix()) as directory:
+                    descriptor = os.open(output_path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
                     with os.fdopen(descriptor, "rb") as source:
                         require(h.signature(os.fstat(descriptor)) == workspace.snapshots[staged + "/" + row["path"]],
                                 "Staged artifact changed before its transfer descriptor was opened")

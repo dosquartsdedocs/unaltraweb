@@ -96,6 +96,124 @@ class OriginalArchiveTests(unittest.TestCase):
             with self.subTest(mutation=mutation), self.assertRaises(ValueError):
                 pub.plan(f.root, pub.CONFIG, f.pin(pub.CONFIG)["sha256"], "starter")
 
+    def test_explicit_delivery_path_keeps_native_source_and_nested_stage_distinct(self):
+        f = self.f
+        path = "dades/edition/alumnat/original-starter.zip"
+        original = (f.root / f.path).read_bytes()
+        f.request["delivery_path"] = path
+        f.save()
+        admitted = self.snapshot()
+        self.assertEqual((f.root / admitted["snapshot"] / "files/original-starter.zip").read_bytes(), original)
+        _, sha = f.route(admitted)
+        with patch.object(artifact_transports, "connect", side_effect=AssertionError("No credentials/network")):
+            staged = pub.stage(f.root, pub.CONFIG, sha, "starter", "sandbox/artifacts/starter/nested")
+            retained = pub.plan(f.root, pub.CONFIG, sha, "starter", staged=staged["stage"],
+                                manifest_sha256=staged["manifest_sha256"])
+        self.assertEqual(retained["source"], admitted["snapshot"] + "/files/original-starter.zip")
+        self.assertEqual(retained["manifest"]["files"][0]["path"], path)
+        self.assertEqual(retained["delivery"]["remote_keys"], ["originals/" + path])
+        self.assertEqual((f.root / staged["stage"] / path).read_bytes(), original)
+        seal = json.loads((f.root / staged["stage"] / "delivery.json").read_bytes())
+        self.assertEqual(seal["output_paths"], [path])
+        self.assertEqual(staged["manifest"]["native"]["format"], "unaltraweb-original-private-archive-v1")
+        self.assertFalse(json.loads(staged["metadata"])["approved_by_admission"])
+        self.assertEqual((f.root / f.path).read_bytes(), original)
+
+    def test_delivery_path_refuses_rename_escape_alias_and_metadata_collisions(self):
+        f = self.f
+        original = copy.deepcopy(f.request)
+        for path in ("/original-starter.zip", "../original-starter.zip", "a//original-starter.zip",
+                     "a/../original-starter.zip", "a/renamed.zip", "a/original-starter.pdf",
+                     "product.json/original-starter.zip", "artifact.json/original-starter.zip",
+                     "delivery.json/original-starter.zip", ".git/original-starter.zip",
+                     "a\\original-starter.zip", "a/\u0065\u0301/original-starter.zip", None, False):
+            with self.subTest(path=path):
+                f.request = copy.deepcopy(original)
+                f.request["delivery_path"] = path
+                f.save()
+                with self.assertRaises((ValueError, pub.h.HandoffError)):
+                    self.plan()
+                self.assertFalse((f.root / f.request["snapshot"]).exists())
+
+    def test_delivery_path_is_bound_to_reviewed_request_and_plan(self):
+        f = self.f
+        before = self.plan()
+        f.request["delivery_path"] = "dades/edition/original-starter.zip"
+        f.save()
+        after = self.plan()
+        self.assertNotEqual(before["plan_sha256"], after["plan_sha256"])
+        with self.assertRaises(pub.ArtifactPolicyError) as error:
+            intake.snapshot(f.root, f.control, f.sha, before["plan_sha256"])
+        self.assertEqual(error.exception.code, "original-archive-reviewed-plan")
+        self.assertFalse((f.root / f.request["snapshot"]).exists())
+
+    def test_nested_stage_rejects_unselected_directory_and_symlink_before_provider(self):
+        f = self.f
+        f.request["delivery_path"] = "dades/edition/original-starter.zip"
+        f.save()
+        admitted = self.snapshot()
+        _, sha = f.route(admitted)
+        staged = pub.stage(f.root, pub.CONFIG, sha, "starter", "sandbox/artifacts/starter/nested")
+        root = f.root / staged["stage"]
+        extra = root / "unselected-empty"
+        extra.mkdir()
+        with self.assertRaisesRegex(ValueError, "Unexpected stage files/layout"):
+            pub.plan(f.root, pub.CONFIG, sha, "starter", staged=staged["stage"],
+                     manifest_sha256=staged["manifest_sha256"])
+        extra.rmdir()
+        (root / "dades").rename(root / "retained-original-directory")
+        with tempfile.TemporaryDirectory() as external:
+            (root / "dades").symlink_to(external, target_is_directory=True)
+            with patch.object(artifact_transports, "connect", side_effect=AssertionError("No provider")):
+                with self.assertRaises((ValueError, pub.h.HandoffError)):
+                    pub.transfer(f.root, pub.CONFIG, sha, "starter", staged["stage"], staged["manifest_sha256"])
+            self.assertEqual(list(Path(external).iterdir()), [])
+
+    def test_nested_transfer_descriptor_uses_original_no_follow_read_boundary(self):
+        f = self.f
+        path = "dades/edition/alumnat/original-starter.zip"
+        f.request["delivery_path"] = path
+        f.save()
+        admitted = self.snapshot()
+        _, sha = f.route(admitted)
+        staged = pub.stage(f.root, pub.CONFIG, sha, "starter", "sandbox/artifacts/starter/nested")
+        expected = (f.root / f.path).read_bytes()
+        observed = []
+
+        class DescriptorProbe:
+            """HOST double only, not S3/readback or a native provider certificate."""
+            layout = "files-v1"
+
+            def key(self, *args):
+                return "originals/" + path
+
+            def bind_attempt(self, attempt):
+                pass
+
+            def preflight(self):
+                pass
+
+            def transfer(self, manifest, manifest_sha, row, source, *, write):
+                observed.append((row["path"], source.read(), write))
+                return {"verified": True, "reused": True}
+
+            def close(self):
+                pass
+
+        result = pub.transfer(f.root, pub.CONFIG, sha, "starter", staged["stage"],
+                              staged["manifest_sha256"], verify_only=True, connector=lambda *args: DescriptorProbe())
+        self.assertEqual(observed, [(path, expected, False)])
+        self.assertFalse(result["publication_performed"])
+
+    def test_nested_delivery_key_keeps_existing_utf8_byte_bound(self):
+        f = self.f
+        f.request["delivery_path"] = "/".join(["\U0001f5fa" * 80] * 6 + ["original-starter.zip"])
+        f.save()
+        admitted = self.snapshot()
+        _, sha = f.route(admitted)
+        with self.assertRaisesRegex(ValueError, "S3 key exceeds its bound"):
+            pub.plan(f.root, pub.CONFIG, sha, "starter")
+
     def test_known_caller_role_language_is_explicit_classification_only(self):
         f = self.f
         f.request["classification"].update(role="teacher", language="ca", human_approval="caller-reported")
