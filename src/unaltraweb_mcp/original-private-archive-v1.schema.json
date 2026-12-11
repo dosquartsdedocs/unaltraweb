@@ -11,6 +11,7 @@
       "properties": {"remote": {"$ref": "#/$defs/id"}, "host": {"enum": ["github.com", "bitbucket.org"]}, "repository": {"type": "string", "minLength": 3, "maxLength": 201}}},
     "archive_id": {"$ref": "#/$defs/id"},
     "archive": {"$ref": "#/$defs/file"},
+    "delivery_path": {"type": "string", "minLength": 1, "maxLength": 512},
     "snapshot": {"type": "string", "minLength": 1, "maxLength": 1024},
     "classification": {"type": "object", "additionalProperties": false,
       "required": ["kind", "role", "language", "human_approval", "native_reopen", "scientific_validation", "full_offline"],
