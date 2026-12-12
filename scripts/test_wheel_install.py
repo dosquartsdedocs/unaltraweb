@@ -198,6 +198,11 @@ def main() -> int:
              "r={'archive':{'path':'source/original.zip'},'delivery_path':'dades/edition/alumnat/original.zip'}; "
              "assert a.delivery_path(r)==r['delivery_path']; "
              "assert a.delivery_path({'archive':r['archive']})=='original.zip'"], cwd=temp)
+        run([str(python), "-I", "-B", "-c",
+             "from unaltraweb_mcp.editorial_sources import private_practice_identity; "
+             "p='practices/example/en/alumnat/README.md'; "
+             "assert private_practice_identity({},p)=={'source':p,'slug':'example','lang':'en','recipient':'alumnat'}; "
+             "assert private_practice_identity({},p.replace('practices/','practiques/',1))['slug']=='example'"], cwd=temp)
         intake_help = run([str(environment / "bin/unaltraweb-retained-intake"), "--help"], cwd=temp).stdout
         if "--expected-plan-sha256" not in intake_help or "snapshot" not in intake_help:
             raise RuntimeError("Installed private retained-intake CLI is missing its local reviewed-plan interface")

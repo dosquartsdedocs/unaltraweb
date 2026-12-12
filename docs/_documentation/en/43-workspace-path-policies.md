@@ -43,7 +43,9 @@ which is not evidence that a future Git repository is compliant.
 | --- | --- | --- | --- | --- |
 | `_site` | directory | jekyll-build-output | ignored | disposable |
 | `tmp` | directory | build-staging-and-local-release-evidence | ignored | explicit |
-| `practiques` | directory | private-practice-sources | versioned | never |
+| `practices` | directory | private-practice-sources (canonical) | versioned | never |
+| `practiques` | directory | private-practice-sources (compatible) | versioned | never |
+| `_practices` | directory | private-practice-sources (explicit legacy mappings) | versioned | never |
 | `sandbox/practiques` | directory | retained-private-practice-jobs | ignored | explicit |
 | `dist/practiques` | directory | private-practice-deliveries | ignored | explicit |
 | `.unaltraweb/practice-artifacts.json` | file | per-artifact-practice-storage-policy | versioned | never |
@@ -94,15 +96,23 @@ identity; it is generated metadata, not a disposable execution lock. Consumers
 usually version it with generated Markdown/figures, but this rollout does not
 force that choice.
 
-Practice source control and web exclusion are separate checks. A manual using
-`practiques/` must exclude `practiques/`, `sandbox/` and `dist/` from Jekyll;
+Practice source control and web exclusion are separate checks. New sources use
+`practices/`; `practiques/` and explicitly mapped `_practices/` remain supported.
+Keep existing exclusions and exclude every selected private source root,
+`sandbox/` and `dist/` from Jekyll;
 `profile_check` rejects missing exclusions and conflicting explicit includes.
-New manual scaffolds provide these exclusions. Existing sites retain their
+New manual scaffolds exclude all three source roots. An unchanged legacy site
+does not need a new exclusion merely because the producer supports `practices/`;
+the English root must be excluded when present, mapped or explicitly selected.
+Existing sites retain their
 configuration during scaffold synchronization, so review this small configuration
 addition in the consumer workspace. The shared ignore template covers
 `sandbox/` and `dist/practiques/`; local conflicts still stop synchronization.
 Retained practice jobs and deliveries require explicit preservation decisions,
 even when they can be regenerated.
+Their existing `sandbox/practiques/` and `dist/practiques/` namespaces stay
+unchanged. A source-root migration does not rename old runs, receipts, ZIPs or
+remote object keys, and a migration projection is not consumer adoption.
 
 ## PDF Recovery Is Not Disposable Cache
 

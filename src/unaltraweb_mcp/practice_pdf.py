@@ -25,11 +25,11 @@ import yaml
 
 from . import manual_pdf_preview as fs
 from .docker_mount import docker_bind_mount
-from .editorial_sources import Reader, canonical, digest, relative_path, strict_json, yaml_mapping, private_practice_identity, private_practice_readings
+from .editorial_sources import PRACTICE_SOURCE, Reader, canonical, digest, relative_path, strict_json, yaml_mapping, private_practice_identity, private_practice_readings
 from .processes import run_process
 from .runtime_lifecycle import inspect_image
 
-SOURCE_RE = re.compile(r"practiques/([a-z0-9][a-z0-9-]{0,63})/(ca|es|en)/(alumnat|docent)/(LLEGIU-ME|LEEME|README)\.md\Z")
+SOURCE_RE = PRACTICE_SOURCE
 NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}\Z")
 BASENAMES = {"ca": "LLEGIU-ME", "es": "LEEME", "en": "README"}
 LABELS = {
@@ -47,7 +47,7 @@ FILTERS = ("practice-layout.lua", "code-blocks.lua", "figure-captions.lua", "pra
 def validate_request(source: str, version: str, run: str = "", *, identity=None) -> tuple[str, str, str, str]:
     match = SOURCE_RE.fullmatch(source)
     if not match and identity is None:
-        raise ValueError("Use practiques/<slug>/<ca|es|en>/<alumnat|docent>/<LLEGIU-ME|LEEME|README>.md")
+        raise ValueError("Use practices/<slug>/<ca|es|en>/<alumnat|docent>/<LLEGIU-ME|LEEME|README>.md (practiques/ remains compatible)")
     if identity is not None:
         slug, language, audience = (identity[key] for key in ("slug", "lang", "recipient"))
         basename = BASENAMES[language]
@@ -67,13 +67,17 @@ def validate_source_request(project: Path, source: str, version: str, run: str =
     return validate_request(source, version, run, identity=private_practice_identity(config, source))
 
 
-def private_path_issues(config: dict[str, Any], *, source: str = "") -> list[str]:
+def private_path_issues(config: dict[str, Any], *, source: str = "", project: Path | None = None) -> list[str]:
     excluded = config.get("exclude", [])
     included = config.get("include", [])
     if not isinstance(excluded, list) or not isinstance(included, list):
         return ["Jekyll exclude/include must be lists"]
     roots = set(PRIVATE_ROOTS)
     roots.update(Path(path).parts[0] for path in private_practice_readings(config))
+    # Do not impose a new exclusion on unchanged legacy consumers. The English
+    # root must be protected whenever it is present, mapped or explicitly used.
+    if project is not None and ((project / "practices").exists() or (project / "practices").is_symlink()):
+        roots.add("practices")
     if source:
         roots.add(Path(relative_path(source)).parts[0])
     names = {value.rstrip("/") for value in excluded if isinstance(value, str)}
@@ -361,7 +365,7 @@ def prepare(project: Path, factory: Path, source: str, version: str, image_id: s
         if (not isinstance(manual_config, dict) or not isinstance(manual_config.get("pdf", {}), dict)
                 or not isinstance(manual_config.get("pdf", {}).get("cover", {}), dict)):
             raise ValueError("Manual, PDF and cover configuration must be mappings")
-        issues = private_path_issues(config, source=source)
+        issues = private_path_issues(config, source=source, project=project)
         if issues:
             raise ValueError("; ".join(issues))
         languages = config.get("languages") or [config.get("default_lang") or config.get("lang") or "en"]

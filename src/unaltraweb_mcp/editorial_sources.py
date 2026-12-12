@@ -21,7 +21,8 @@ CONTENT_ROOTS = ("_pages", "_posts", "_news", "_projects", "_outputs", "_chapter
 TEXT_SUFFIXES = {".md", ".markdown", ".html", ".qmd", ".rmd"}
 PUBLIC_FIELDS = {"title", "short_title", "description", "excerpt", "summary", "bio", "caption", "alt"}
 GENRES = {"prose", "bio", "news", "chapter", "procedure", "reference", "preface", "quote", "example", "cv"}
-PRACTICE_SOURCE = re.compile(r"practiques/([a-z0-9][a-z0-9-]{0,63})/(ca|es|en)/(alumnat|docent)/(LLEGIU-ME|LEEME|README)\.md\Z")
+PRACTICE_ROOTS = ("practices", "practiques", "_practices")
+PRACTICE_SOURCE = re.compile(r"(?:practices|practiques)/([a-z0-9][a-z0-9-]{0,63})/(ca|es|en)/(alumnat|docent)/(LLEGIU-ME|LEEME|README)\.md\Z")
 PRACTICE_NAMES = {"ca": "LLEGIU-ME", "es": "LEEME", "en": "README"}
 
 
@@ -126,7 +127,7 @@ def private_practice_readings(config: dict[str, Any]) -> dict[str, dict[str, Any
         if "bindings" in row and (not isinstance(row["bindings"], list) or len(row["bindings"]) > 200):
             raise EditorialError("Reading resource bindings must be a bounded list")
         source = relative_path(row["source"])
-        if (Path(source).parts[0] not in {"practiques", "_practices"} or Path(source).suffix != ".md"
+        if (Path(source).parts[0] not in PRACTICE_ROOTS or Path(source).suffix != ".md"
                 or len(Path(source).parts) < 3 or any(part.startswith(".") for part in Path(source).parts)
                 or not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,63}", row["slug"])
                 or row["lang"] not in PRACTICE_NAMES or row["recipient"] not in {"alumnat", "docent"}):
@@ -474,7 +475,7 @@ def corpus(reader: Reader, config: dict[str, Any], profile: str, target: str = "
     extra = config.get("collections") or {}
     if not manual_only and isinstance(extra, dict):
         roots.update("_" + key for key in extra if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", str(key)))
-    roots.difference_update({"practiques", "_practices"})
+    roots.difference_update(PRACTICE_ROOTS)
     private = private_practice_identity(config, target) if target and profile == "unaltremanual" else None
     root_pages = reader.root_pages() if not manual_only else []
     if target and not private and target != "_config.yml" and target.split("/")[0] not in roots and target not in root_pages:

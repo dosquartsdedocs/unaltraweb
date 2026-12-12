@@ -10,7 +10,10 @@ resource inventories can be hydrated explicitly with `make manual-inputs-prepare
 INPUT_PREPARATION_SHA256=<reviewed-hash> INPUT_PREPARATION_FETCH=1`, before local
 freshness/build checks. The equivalent shared deploy inputs are `prepare-inputs`
 and `prepare-inputs-sha256`; source-only CI never hydrates datasets or renders.
-Private `practiques/`, `sandbox/` and `dist/` must stay excluded from Jekyll.
+New private practice sources use `practices/`. Existing `practiques/` and explicit
+`_practices/` reading mappings remain compatible. Keep every selected private
+source root, `sandbox/` and `dist/` excluded from Jekyll. Historical generated jobs,
+deliveries, receipts, ZIPs and remote keys are not renamed by this convention.
 This command requires a reviewed runtime containing the input-preparation CLI;
 scaffold synchronization never selects a newer runtime/workflow pin implicitly.
 

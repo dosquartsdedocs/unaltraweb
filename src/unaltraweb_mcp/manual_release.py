@@ -48,7 +48,7 @@ SOURCE_EXCLUDED_DIRECTORIES = {
     "tmp",
     "vendor",
 }
-PRIVATE_SOURCE_ROOTS = {".unaltramesa", "context", "practiques", "_practices", "dist"}
+PRIVATE_SOURCE_ROOTS = {".unaltramesa", "context", "practices", "practiques", "_practices", "dist"}
 FORBIDDEN_SITE_ROOTS = (SOURCE_EXCLUDED_DIRECTORIES - {"_site"}) | PRIVATE_SOURCE_ROOTS
 FORBIDDEN_SITE_COMPONENTS = {".git", ".hg", ".svn"}
 

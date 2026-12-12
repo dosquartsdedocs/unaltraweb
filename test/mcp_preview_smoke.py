@@ -41,6 +41,10 @@ def create_site(project: Path) -> None:
     practice = project / "practiques/smoke/en/alumnat/README.md"
     practice.parent.mkdir(parents=True)
     practice.write_text("---\ntitle: Private practice smoke\nlang: en\ncontent_status: draft\n---\n\n# Begin\n\nPrivate practice sentinel.\n")
+    for root in ("practices", "_practices"):
+        private = project / root / "synthetic/en/docent/README.md"
+        private.parent.mkdir(parents=True)
+        private.write_text("---\ntitle: Private source sentinel\nlang: en\n---\n\nPRIVATE_CANONICAL_PRACTICE_SENTINEL\n")
     for relative in ("sandbox/practiques/smoke/input-private.txt", "dist/practiques/smoke/private.zip"):
         target = project / relative
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -79,6 +83,11 @@ def main() -> None:
     repeated = site_tools.manual_practice_pdf_build(
         project, Path("/opt/unaltraweb"), "practiques/smoke/en/alumnat/README.md", "smoke-v1")
     assert repeated["state"] == "current", repeated
+    canonical = site_tools.manual_practice_pdf_build(
+        project, Path("/opt/unaltraweb"), "practices/synthetic/en/docent/README.md", "smoke-v1")
+    assert canonical["ok"] is True and canonical["publishes"] is False, canonical
+    assert canonical["state"] == "built" and (project / canonical["pdf"]).is_file(), canonical
+    assert canonical["job"].startswith("sandbox/practiques/synthetic/"), canonical
     assert site_tools.manual_pdf_status(project, Path("/opt/unaltraweb"))["languages"][0]["fresh"] is True
 
     try:
@@ -115,8 +124,10 @@ def main() -> None:
         assert 'class="manual-download"' in manual_home
         assert "assets/img/manual-cover-en.png" in manual_home
         assert (project / "_site/en/chapters/chapter-0/index.html").is_file()
-        for private in ("practiques", "sandbox", "dist"):
+        for private in ("practices", "practiques", "_practices", "sandbox", "dist"):
             assert not (project / "_site" / private).exists(), private
+        assert not any(b"PRIVATE_CANONICAL_PRACTICE_SENTINEL" in path.read_bytes()
+                       for path in (project / "_site").rglob("*") if path.is_file())
     finally:
         stopped = site_tools.preview_stop(project)
         assert stopped["ok"] is True

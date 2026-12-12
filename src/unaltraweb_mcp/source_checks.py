@@ -36,7 +36,7 @@ def default_policy(profile):
     roots = {"unaltreselfie": ["_pages"], "unaltreprojecte": ["_pages", "_projects", "_outputs"],
              "unaltremanual": ["_chapters", "_pages"], "unaltredocs": ["_documentation", "_pages"]}
     return {"schema_version": 1, "profile": profile, "public_roots": roots[profile],
-            "practice_roots": ["practiques", "_practices"],
+            "practice_roots": ["practices", "practiques", "_practices"],
             "data_roots": ["sandbox", "dist"] + (["assets/pdf"] if profile == "unaltremanual" else []),
             "allow_empty_public_sources": False}
 
@@ -63,7 +63,7 @@ def policy(raw):
 
 def effective_policy(current, baseline=None):
     result = dict(current)
-    for key, mandatory in (("public_roots", []), ("practice_roots", ["practiques", "_practices"]), ("data_roots", ["sandbox", "dist"])):
+    for key, mandatory in (("public_roots", []), ("practice_roots", ["practices", "practiques", "_practices"]), ("data_roots", ["sandbox", "dist"])):
         result[key] = sorted(set(current[key]) | set((baseline or {}).get(key, [])) | set(mandatory))
     # A PR cannot waive its own old coverage requirement or remove a data root.
     result["allow_empty_public_sources"] = bool(current.get("allow_empty_public_sources")) and (

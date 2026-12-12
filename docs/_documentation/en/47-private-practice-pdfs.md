@@ -70,13 +70,20 @@ does not remove the internal author or course metadata.
 Keep editable sources in the manual repository:
 
 ```text
-practiques/accessibility/ca/alumnat/LLEGIU-ME.md
-practiques/accessibility/ca/docent/LLEGIU-ME.md
+practices/accessibility/ca/alumnat/LLEGIU-ME.md
+practices/accessibility/ca/docent/LLEGIU-ME.md
 ```
 
 Use `LEEME.md` for Spanish and `README.md` for English. The language must be
 enabled in the site configuration. `alumnat` and `docent` identify separate
 readings; the tool does not infer or produce a teacher solution.
+
+`practices/` is the canonical English technical source directory. Existing
+`practiques/` paths remain valid, and explicit `unaltraweb.practices.readings`
+mappings still select legacy `_practices/` readings. Source directory names do
+not translate reading names or change their language/recipient identities.
+Keep historical runs, receipts, ZIP contents and remote keys at their exact
+original paths; source migration requires a separate reviewed consumer change.
 
 ```markdown
 ---
@@ -120,7 +127,9 @@ Merge these entries into the existing `exclude` list in `_config.yml`:
 
 ```yaml
 exclude:
+  - practices/
   - practiques/
+  - _practices/
   - sandbox/
   - dist/
 ```
@@ -138,7 +147,7 @@ updated runtime. Prepare the selected PDF image explicitly before the first run.
 
 ```text
 manual_practice_pdf_build(
-  source="practiques/accessibility/en/alumnat/README.md",
+  source="practices/accessibility/en/alumnat/README.md",
   version="2026-10-r1"
 )
 ```
@@ -147,7 +156,7 @@ The equivalent factory-backed CLI command is:
 
 ```bash
 unaltraweb-mcp --project "$PWD" mcp manual-practice-pdf-build \
-  --source practiques/accessibility/en/alumnat/README.md \
+  --source practices/accessibility/en/alumnat/README.md \
   --version 2026-10-r1
 ```
 
@@ -160,7 +169,7 @@ For a maintainer testing a core checkout, the corresponding factory target is:
 ```bash
 MCP_CONSUMER_WORKSPACE="$PWD" make -C /path/to/unaltraweb \
   manual-practice-pdf-build \
-  PRACTICE_SOURCE=practiques/accessibility/en/alumnat/README.md \
+  PRACTICE_SOURCE=practices/accessibility/en/alumnat/README.md \
   PRACTICE_VERSION=2026-10-r1
 ```
 

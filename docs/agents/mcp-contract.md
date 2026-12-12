@@ -208,7 +208,8 @@ See [private-practice-verifier-98.md](private-practice-verifier-98.md).
 
 Existing private readings can be declared once in `_config.yml` under
 `unaltraweb.practices.readings`, with exact `source`, `slug`, `lang`, `recipient`.
-Only Markdown beneath `practiques/` or `_practices/` is accepted. The same resolver
+Only Markdown beneath canonical `practices/`, compatible `practiques/` or
+explicitly mapped `_practices/` is accepted. The same resolver
 serves PDF preparation and targeted `prose_check` / `editorial_review_prepare`.
 Private targets include draft/unpublished prose and retain original anchors;
 they are excluded from the default public corpus. Mapping does not approve copy
@@ -265,7 +266,7 @@ without a portable edition context; HTTPS and internal anchors remain intact.
 | `web_capture_render` | Start Jekyll and Chromium on an ephemeral internal Docker network, then publish original PNG plus editable annotated SVG from declared CSS selectors. |
 | `manual_pdf_status` | Inspect PDF configuration, sources, generated artefacts, published paths, selector, and freshness without Docker, network, or writes. |
 | `manual_pdf_build` | Build one or all configured language PDFs and first-page cover previews under `tmp/`; `release_selector` defaults to `latest` and is part of the PDF fingerprint. |
-| `manual_practice_pdf_build` | Build one private A4-landscape reading from `practiques/<slug>/<lang>/<audience>/` into an ignored, retained sandbox job. Reuse manual metadata/logos; require a prepared PDF toolchain; never publish or package course data. `dry_run` plans without writes and `run` names an explicit retained attempt. |
+| `manual_practice_pdf_build` | Build one private A4-landscape reading from `practices/<slug>/<lang>/<audience>/` (compatible `practiques/` and explicit legacy mappings retained) into an ignored, retained sandbox job. Reuse manual metadata/logos; require a prepared PDF toolchain; never publish or package course data. `dry_run` plans without writes and `run` names an explicit retained attempt. |
 | `manual_pdf_preview_prepare` | Build only stale `latest` PDF languages, then atomically stage ignored, untracked PDF and cover copies for local Jekyll review under a cleanup receipt. Always reports `publishes: false`; disabled PDF configuration is a no-op unless receipt-owned preview files still require cleanup. |
 | `manual_pdf_preview_clean` | Dry-run or remove only preview files whose path, Git state, content hash, and file identity still match the staging receipt. Real cleanup requires explicit confirmation plus the dry-run's exact `receipt_sha256` as `expected_receipt_sha256`, and never publishes. |
 | `manual_pdf_publish` | Copy built PDFs and covers to configured public assets. Defaults to dry-run; real publication requires explicit confirmation, and the selector must match the build. |
@@ -306,9 +307,14 @@ Manual PDF publication is a local workspace operation: it copies reviewed artefa
 
 `manual_practice_pdf_build(source, version, run="", dry_run=false)` delegates to
 the factory target `manual-practice-pdf-build`. Source paths are
-`practiques/<slug>/<ca|es|en>/<alumnat|docent>/<localized-name>.md`, using
-`LLEGIU-ME`, `LEEME` and `README`. The consumer must exclude `practiques/`,
-`sandbox/` and `dist/` from Jekyll and ignore `sandbox/practiques/` in Git.
+`practices/<slug>/<ca|es|en>/<alumnat|docent>/<localized-name>.md`, using
+`LLEGIU-ME`, `LEEME` and `README`. Existing `practiques/` and explicit
+`_practices/` mappings remain valid. The consumer must exclude every selected
+private source root, `sandbox/` and `dist/` from Jekyll and ignore
+`sandbox/practiques/` in Git. New manual scaffolds exclude all three source roots.
+An unchanged legacy consumer is not required to add an absent English root.
+Generated `sandbox/practiques/` and `dist/practiques/` namespaces, old sealed
+runs/receipts, ZIP contents and S4 keys do not change with the source spelling.
 `profile_check` blocks a manual with practice sources and missing exclusions.
 
 The controller reuses manual metadata normalization and its authoritative
