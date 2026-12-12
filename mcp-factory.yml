@@ -42,7 +42,9 @@ workspace_rule:
   source_paths:
     - .unaltraweb/original-archive.json
     - .unaltraweb/retained-intake.json
+    - practices
     - practiques
+    - _practices
     - .unaltraweb/artifacts
     - AGENTS.md
     - README.md
@@ -129,7 +131,17 @@ workspace_rule:
       role: explicit-pinned-input-preparation
       git: versioned
       cleanup: never
+    - path: practices
+      type: directory
+      role: private-practice-sources
+      git: versioned
+      cleanup: never
     - path: practiques
+      type: directory
+      role: private-practice-sources
+      git: versioned
+      cleanup: never
+    - path: _practices
       type: directory
       role: private-practice-sources
       git: versioned

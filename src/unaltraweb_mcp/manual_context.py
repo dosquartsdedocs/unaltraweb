@@ -26,7 +26,7 @@ import yaml
 
 from . import __version__
 from . import manual_pdf_preview as fs
-from .editorial_sources import Reader, default_language, digest, relative_path, yaml_mapping
+from .editorial_sources import PRACTICE_ROOTS, Reader, default_language, digest, relative_path, yaml_mapping
 from .practice_pdf import _manual_builder, _write
 from .manual_context_media import image_references, validate_image
 from .runtime_identity import active_runtime, fingerprint
@@ -67,7 +67,7 @@ class Snapshot:
 
     def public(self, name):
         relative_path(name)
-        if (name.split("/")[0] == "_practices" or name.split("/")[0] not in self.public_roots
+        if (name.split("/")[0] in PRACTICE_ROOTS or name.split("/")[0] not in self.public_roots
                 or any(part.startswith(".") for part in name.split("/"))):
             raise ValueError(f"Resource is outside the public manual source roots: {name}")
         return name
@@ -104,7 +104,7 @@ class Snapshot:
         parts = name.split("/")
         if (any(part.startswith(".") for part in parts)
                 or parts[0] in {"tmp", "sandbox", "dist", "node_modules", "vendor"}
-                or (parts[0] == "_practices" and len(parts) < 3)):
+                or (parts[0] in {"practices", "_practices"} and len(parts) < 3)):
             raise ValueError(f"Use a durable, specific declared computation input: {name}")
         return name
 

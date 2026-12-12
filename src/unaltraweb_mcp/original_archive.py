@@ -127,7 +127,7 @@ def plan(project: Path, request_path: str, sha256: str):
         config_sha, _, raw = workspace.read("_config.yml", LIMIT, collect=True)
         site = yaml_mapping(raw.decode())
         from .practice_pdf import private_path_issues
-        require(not private_path_issues(site), "privacy")
+        require(not private_path_issues(site, project=project), "privacy")
         language = request["classification"]["language"]
         require(language == "unknown" or language in (site.get("languages") or [site.get("default_lang") or site.get("lang") or "en"]), "language-selection")
         archive_pin = request["archive"]

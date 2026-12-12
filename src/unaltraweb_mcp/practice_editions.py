@@ -21,7 +21,7 @@ import uuid
 import zipfile
 
 from . import __version__, artifact_handoff_v1 as handoff, manual_pdf_preview as fs, practice_pdf, practice_verifier
-from .editorial_sources import Reader, canonical, digest, private_practice_identity, yaml_mapping
+from .editorial_sources import PRACTICE_ROOTS, Reader, canonical, digest, private_practice_identity, yaml_mapping
 from .manual_release import _install_new_directory
 from .runtime_identity import active_runtime
 from .distribution import consumer_integration
@@ -70,7 +70,7 @@ def privacy_preflight(project, config_path, spec, site):
     fs._require_git_root(project)
     tracked, ignored = fs._git_state(project, Path(config_path))
     require(tracked and not ignored, "Edition configuration must be a versioned, non-ignored consumer source")
-    problems = practice_pdf.private_path_issues(site)
+    problems = practice_pdf.private_path_issues(site, project=project)
     require(not problems, "; ".join(problems))
     required_roots = {"practiques", "sandbox", "dist"}
     for who in RECIPIENTS:
@@ -120,7 +120,7 @@ def tabular_closures(workspace, spec):
     handoff.unique_paths([row["path"] for row in materials])
     handoff.unique_paths([row["destination"] for row in materials])
     for row in materials:
-        require(row["path"].startswith(("sandbox/practiques/", "practiques/", "_practices/", "assets/")), "Tabular materials require explicit practice/assets sources")
+        require(row["path"].startswith(("sandbox/practiques/", "assets/", *(root + "/" for root in PRACTICE_ROOTS))), "Tabular materials require explicit practice/assets sources")
         require(row["destination"].startswith("resources/") and Path(row["path"]).suffix.lower() == Path(row["destination"]).suffix.lower()
                 and Path(row["path"]).suffix.lower() in allowed[row["role"]], "Tabular material role/format/destination is not a classroom file")
         require(len(row["recipients"]) == len(set(row["recipients"])), "Duplicate tabular material recipient")
@@ -189,7 +189,7 @@ def author_resources(workspace, declarations):
             source, destination = row["path"], row["destination"]
             handoff.safe_path(source)
             handoff.safe_path(destination)
-            require(Path(source).parts[0] in {"practiques", "_practices", "assets"}, "Author resources must be selected from authored practice/assets roots")
+            require(Path(source).parts[0] in {*PRACTICE_ROOTS, "assets"}, "Author resources must be selected from authored practice/assets roots")
             require(Path(destination).parts[0] == "resources", "Author resource destinations must be beneath resources/")
             require(Path(destination).suffix.lower() == Path(source).suffix.lower(), "Resource mapping must preserve its format suffix")
             require(Path(source).suffix.lower() in {".svg", ".png", ".jpg", ".jpeg", ".woff", ".woff2", ".ttf", ".otf"},

@@ -10,13 +10,17 @@ weight: 680
 permalink: /practice-inputs-editions/
 ---
 
-## Existing practice paths stay stable
+## Canonical sources and stable delivery paths
 
-Editable sources stay in `practiques/<slug>/`. Retained data and attempts stay in
+New editable sources use `practices/<slug>/`; existing `practiques/<slug>/`
+sources and explicitly mapped `_practices/` readings remain supported.
+Retained data and attempts stay in
 ignored `sandbox/practiques/<slug>/<run>/`; final private deliveries stay in
-ignored `dist/practiques/<slug>/<version>/<lang>/`. Exclude `practiques/`,
-`sandbox/` and `dist/` from Jekyll. An ignore or exclusion grants no cleanup or
-publication permission.
+ignored `dist/practiques/<slug>/<version>/<lang>/`. Exclude every selected private
+source root, `sandbox/` and `dist/` from Jekyll. New manual scaffolds exclude all
+three source roots. An ignore or exclusion grants no cleanup or publication
+permission. Do not rename or reseal historical runs, receipts, ZIP members or
+remote keys to match the new source convention.
 
 Use `ca/<alumnat|docent>/LLEGIU-ME.md`,
 `es/<alumnat|docent>/LEEME.md`, or `en/<alumnat|docent>/README.md` beneath the
@@ -47,7 +51,7 @@ an empty `resources` list. To select an existing versioned resource inventory:
   "resources": [
     {
       "profile": "immutable-github-files-v1",
-      "manifest": "practiques/example/recursos.yml",
+      "manifest": "practices/example/recursos.yml",
       "sha256": "<reviewed resource-manifest SHA-256>"
     }
   ]
@@ -132,10 +136,10 @@ selection:
   docent: [initial]
 readings:
   alumnat:
-    source: practiques/example/ca/alumnat/LLEGIU-ME.md
+    source: practices/example/ca/alumnat/LLEGIU-ME.md
     approved_sha256: <approved reading SHA-256>
   docent:
-    source: practiques/example/ca/docent/LLEGIU-ME.md
+    source: practices/example/ca/docent/LLEGIU-ME.md
     approved_sha256: <approved reading SHA-256>
 ```
 

@@ -249,7 +249,7 @@ def plan(project: Path, config: str, sha256: str, artifact: str, *, staged=None,
         _, _, site_raw = workspace.read("_config.yml", 1024**2, collect=True)
         site = yaml_mapping(site_raw.decode())
         from .practice_pdf import private_path_issues
-        issues = private_path_issues(site)
+        issues = private_path_issues(site, project=project)
         require(not issues, "; ".join(issues))
         workspace.recheck()
     target = selection["publication"]["targets"][route["target"]]

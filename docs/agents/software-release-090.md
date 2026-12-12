@@ -125,14 +125,20 @@ not moved, reconfigured or reconnected. Delivery covers the three Release assets
 registries and OCI references, not an unpublished tarball, universal H2 admission,
 SDK/helper graph, Podman/GC or practice-storage qualification.
 
-## Pending naming and entrypoint work
+## Compatible source naming and pending entrypoint work
 
-The owner's intended English technical source directory is `practices/`.
-Reviewed existing code and original records still use `practiques/`, with
-explicit `_practices/` legacy mappings. Issue 140 contains the earlier naming
-proposal and its recorded discrepancy. A compatible producer correction and
-separately reserved consumer plans are required; this integration does not
-rename originals, sealed runs, ZIP members, receipts or remote keys.
+The canonical English technical source directory is `practices/`, without an
+underscore. The compatible source correction in issue 140 accepts it for reading
+PDFs, editions, editorial selection, source policies and private-source checks.
+`practiques/` and explicit `_practices/` legacy mappings remain valid. The earlier
+naming discrepancy is retained in the issue history rather than treated as an
+old migration approval. This later source capability does not alter immutable
+0.9.0/0.9.1 packages or silently select a new client/runtime.
+
+Consumer migrations need separate reservations and reviewed projections with
+link, computation, PDF and web-privacy validation. A projection is not adoption.
+Historical `sandbox/practiques/` and `dist/practiques/` namespaces, originals,
+sealed runs, ZIP members, receipts and remote keys stay unchanged.
 
 Thin manual Make facades and a factory-free installed context-export closure
 remain a separate bounded delta. Existing original-archive and retained-intake

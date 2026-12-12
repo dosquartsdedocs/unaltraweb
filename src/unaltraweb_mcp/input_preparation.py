@@ -90,8 +90,13 @@ def load(project, config, expected):
         for item in included:
             if isinstance(item, str):
                 require(item != "." and not any(fnmatch.fnmatchcase(root, item.strip("/").split("/")[0])
-                        or fnmatch.fnmatchcase(root + "/input.csv", item) for root in ("practiques", "sandbox", "dist")),
+                        or fnmatch.fnmatchcase(root + "/input.csv", item) for root in ("practices", "practiques", "sandbox", "dist")),
                         "Jekyll include exposes prepared/private inputs")
+        # Preserve the established diagnostics before checking the additional
+        # source-root capability; unchanged legacy consumers keep their contract.
+        from .practice_pdf import private_path_issues
+        require(not private_path_issues(site, project=project),
+                "Preparation requires private practice/work/delivery Jekyll exclusions")
         h.unique_paths([item["inventory"]["snapshot"] for item in resources])
         require(sum(row["bytes"] for item in resources for row in item["inventory"]["files"]) <= h.MAX_TOTAL_BYTES,
                 "Preparation exceeds the total byte budget")

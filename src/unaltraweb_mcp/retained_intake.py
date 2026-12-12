@@ -295,7 +295,7 @@ def plan(project: Path, request_path: str, sha256: str):
         site = yaml_mapping(config_raw.decode())
         from .practice_pdf import private_path_issues
         from .practice_editions import check_zip_directory, verify_zip_inventory
-        require(site.get("unaltraweb", {}).get("site_profile") == "unaltremanual" and not private_path_issues(site), "Intake requires a private/excluded manual workspace")
+        require(site.get("unaltraweb", {}).get("site_profile") == "unaltremanual" and not private_path_issues(site, project=project), "Intake requires a private/excluded manual workspace")
         require(request["handoff"]["language"] in (site.get("languages") or [site.get("default_lang") or site.get("lang") or "en"]), "Intake language is not enabled")
         manifest = h.parse_json(pin(workspace, request["handoff"]["manifest"], collect=True, limit=MAX_METADATA))
         outputs, original_packages = specification(request, manifest)
@@ -336,7 +336,7 @@ def plan(project: Path, request_path: str, sha256: str):
                 require(all(sums.get(Path(out["path"]).name) == out["sha256"] for out in outputs), "Selected output differs from original checksums")
         readings = {row["source"]: row["source_sha256"] for row in references.values()}
         for row in request["sources"]:
-            require(row["path"].startswith(("practiques/", "_practices/", "sandbox/", "tmp/")) and row["path"].endswith((".md", ".markdown")), "Only explicit bounded reading source pins are inspected; sources are not exported")
+            require(row["path"].startswith(("practices/", "practiques/", "_practices/", "sandbox/", "tmp/")) and row["path"].endswith((".md", ".markdown")), "Only explicit bounded reading source pins are inspected; sources are not exported")
             pin(workspace, row, limit=2 * MAX_METADATA)
             guard(row["sha256"] in readings.values() and (row["path"] not in readings or row["sha256"] == readings[row["path"]]), "retained-source-reference")
         require(len({row["path"] for row in request["sources"]}) == len(request["sources"]), "Duplicate source pins")
