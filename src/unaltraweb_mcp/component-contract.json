@@ -8,10 +8,10 @@
   "consumer_integration": {
     "schema_version": 1,
     "core_repository": "https://github.com/dosquartsdedocs/unaltraweb.git",
-    "core_sha": "5d3f6190320b3bc28377eb6cc99e640e77d0bf45",
+    "core_sha": "ea4324d385c689a4901d154fb6e52d6677c5c464",
     "site_deploy_workflow": "dosquartsdedocs/unaltraweb/.github/workflows/site-deploy.yml",
-    "site_deploy_workflow_sha": "5d3f6190320b3bc28377eb6cc99e640e77d0bf45",
-    "manual_pdf_image": "ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:aa5b4bc16f6ce74142ee400cab43f8d18cbf315495bb2f203adf7e0ccec185a8",
+    "site_deploy_workflow_sha": "ea4324d385c689a4901d154fb6e52d6677c5c464",
+    "manual_pdf_image": "ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:65d4af9e2c39a4c0e0ab3f16466d395de1511bcd7fa063e837263642efb288b4",
     "vegavisuals_sha": "a448cc50a5f511743a6fcfc213baeb9be80f4a27"
   },
   "deployment_contract": {
@@ -156,10 +156,10 @@
     "manual_pdf": {
       "kind": "container",
       "name": "unaltraweb manual PDF worker",
-      "version": "0.9.1",
-      "release": "v0.9.1",
+      "version": "0.9.2",
+      "release": "v0.9.2",
       "release_status": "released",
-      "reference": "ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:aa5b4bc16f6ce74142ee400cab43f8d18cbf315495bb2f203adf7e0ccec185a8",
+      "reference": "ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:65d4af9e2c39a4c0e0ab3f16466d395de1511bcd7fa063e837263642efb288b4",
       "image_repository": "ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf",
       "repository": "https://github.com/dosquartsdedocs/unaltraweb",
       "included_in_wheel": false,

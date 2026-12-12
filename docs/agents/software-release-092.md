@@ -126,3 +126,29 @@ independent component versions. Selection requires a later commit referencing
 this real record-bearing ancestor. Initial runtime/MCP candidates are not the
 final tuple; no final receipt, coordinated tag, language-package publication,
 GitHub Release, client activation or teaching-content adoption is claimed here.
+
+
+## Reviewed core, workflow and PDF selection
+
+Record ancestor `ea4324d385c689a4901d154fb6e52d6677c5c464` normally integrated the verified
+worker record through [PR157](https://github.com/dosquartsdedocs/unaltraweb/pull/157), retaining the previous selections.
+This following source phase selects that actual record-bearing ancestor for both
+the independent consumer core and reusable deployment workflow. The native gem
+version of that immutable core is `0.9.2`; `consumer-core.json` declares the same
+source/version binding.
+
+The selected PDF is `ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:65d4af9e2c39a4c0e0ab3f16466d395de1511bcd7fa063e837263642efb288b4`, with actual producer
+`a440d101f45bc5b55089aba2e5f6e9e4b2df34e1` and observed native source version `0.9.2`.
+Its signed producer, complete packaged BOM and Docker-copied source bytes were
+verified in the initial-worker phase above. The selected workflow's own provider
+contract contains that exact worker/producer record. All earlier worker records
+and independent computation/capture/QGIS/visual-helper versions remain intact.
+
+This is a source selection, not a new self-digest or a final candidate receipt.
+The final runtime/MCP candidates and original gem/wheel bytes must still be
+produced by the original image and package-preparation workflows from the same
+reviewed final main source. The build-verification PDF from that later source is
+not silently substituted for this independently selected immutable worker.
+Coordinated tag, OCI promotion, OIDC package publication, Release and public byte
+readback remain separate gates. No local client activation or teaching-source
+adoption is implied.
