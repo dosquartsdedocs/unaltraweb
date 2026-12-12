@@ -93,3 +93,36 @@ the editorial owner's private candidate. Its final editorial materials must be
 reviewed before any future combined migration proposal. No teaching-source,
 practice ZIP, Moodle, Pages or S4 publication is authorized by this software
 record, and no agent check grants human editorial approval.
+
+
+## Verified initial worker record
+
+PR156 normally merged the version intent as `a440d101f45bc5b55089aba2e5f6e9e4b2df34e1`, tree
+`9e5c1d5984dd044fcc1f85371a324630fec97953`. All nine PR checks succeeded; the eight protected
+contexts were present and successful. The original
+[image workflow](https://github.com/dosquartsdedocs/unaltraweb/actions/runs/49001947998) succeeded at attempt 1, including
+preflight, signed candidates, exact-image Ruby/PDF/MCP/docs tests and promotion.
+
+The initial immutable PDF worker was independently inspected:
+
+- Reference: `ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:65d4af9e2c39a4c0e0ab3f16466d395de1511bcd7fa063e837263642efb288b4`.
+- Actual producer: `a440d101f45bc5b55089aba2e5f6e9e4b2df34e1`.
+- Native source version: `0.9.2`, queried in the explicitly pulled immutable
+  image with no mounted consumer, network or inherited registry credentials.
+- Complete packaged BOM SHA256: `344b8a143bf93986d2e5e7245766974a43aebb9a03adbf179895efa19551dd70`.
+  Its bytes and every source file copied by the PDF Dockerfile matched the
+  actual producer, not a future selection or the prior worker's version.
+- Registry platform manifest: `sha256:c15f6125837d2801ff4690ddbdf41b9fe13f00b96bab7346d5f9da5a6783e1fb`.
+- Registry platform config: `sha256:73e8e74c211978d232e33ac46b863cadac11e2735600561c9d62fbc9c71bab04`.
+
+Original `gh attestation verify` checked the repository, signer workflow,
+source digest and `refs/heads/main`. Anonymous OCI index, platform manifest and
+configuration payload hashes/sizes and the source revision were also checked.
+The config digest is not the registry index digest.
+
+This record adds only the verified worker/producer identity and preserves every
+earlier worker record. It retains the previous core/workflow/PDF selections and
+independent component versions. Selection requires a later commit referencing
+this real record-bearing ancestor. Initial runtime/MCP candidates are not the
+final tuple; no final receipt, coordinated tag, language-package publication,
+GitHub Release, client activation or teaching-content adoption is claimed here.
