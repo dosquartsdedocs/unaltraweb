@@ -5248,6 +5248,17 @@ def manual_practice_compose(project: Path, factory: Path, config: str, *, dry_ru
         return {"ok": False, "publishes": False, "error": str(exc)[:4096]}
 
 
+def manual_product_plan(project: Path, function: str = "", *, expected_sha256: str = "",
+                        manifest: str = "", manifest_sha256: str = "") -> dict[str, Any]:
+    from .artifact_handoff_v1 import HandoffError
+    from .manual_products import plan
+
+    try:
+        return plan(project, function, expected_sha256=expected_sha256, manifest=manifest, manifest_sha256=manifest_sha256)
+    except (OSError, ValueError, RuntimeError, HandoffError) as exc:
+        return {"ok": False, "read_only": True, "publication_performed": False, "error": str(exc)[:4096]}
+
+
 def manual_context_export(project: Path, factory: Path, name: str, *, language: str = "",
                           chapters: list[str] | None = None, sections: list[str] | None = None) -> dict[str, Any]:
     from .manual_context import export
@@ -6107,6 +6118,8 @@ def list_tools() -> dict[str, Any]:
     inventory["tools"].append("manual_practice_pdf_build")
     inventory["tools"].append("manual_practice_compose")
     inventory["tools"].append("manual_context_export")
+    inventory["tools"].append("manual_product_plan")
+    inventory["resources"].append("web://manual-product-paths-schema")
     inventory["resources"].append("web://manual-context-schema")
     inventory["resources"].append("web://practice-edition-schema")
     inventory["resources"].append("web://practice-tabular-edition-schema")

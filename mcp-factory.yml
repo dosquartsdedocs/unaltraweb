@@ -91,6 +91,11 @@ workspace_rule:
     - .vegavisuals.lock.json and outputs declared by .vegavisuals.yml
   allowed_external_writes: []
   path_policies:
+    - path: .unaltraweb/manual-products.json
+      type: file
+      role: manual-product-path-policy
+      git: versioned
+      cleanup: never
     - path: .unaltraweb/original-archive.json
       type: file
       role: explicit-original-private-archive-request
@@ -282,6 +287,7 @@ mcp:
     - web://practice-artifact-storage-schema
     - web://practice-artifact-storage-v2-schema
     - web://practice-artifact-storage-v3-schema
+    - web://manual-product-paths-schema
     - web://original-private-archive-schema
     - web://retained-private-intake-schema
     - web://product-publication-schema
@@ -352,6 +358,7 @@ mcp:
     - manual_practice_pdf_build
     - manual_practice_compose
     - manual_context_export
+    - manual_product_plan
     - manual_pdf_preview_prepare
     - manual_pdf_preview_clean
     - manual_pdf_publish

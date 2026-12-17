@@ -155,8 +155,12 @@ class GitHub:
         else:
             raise RuntimeError("Unbounded GitHub Release inventory")
 
+    @staticmethod
+    def asset_name(path, sha256, manifest_sha):
+        return "product-" + manifest_sha + ".json" if path == "product.json" else "sha256-" + sha256 + ".blob"
+
     def transfer(self, manifest, manifest_sha, row, source, *, write):
-        name = "product-" + manifest_sha + ".json" if row["path"] == "product.json" else "sha256-" + row["sha256"] + ".blob"
+        name = self.asset_name(row["path"], row["sha256"], manifest_sha)
         require(row["bytes"] < 2 * 1024**3, "GitHub assets must be smaller than 2 GiB")
         reused = name in self.assets
         if not reused:

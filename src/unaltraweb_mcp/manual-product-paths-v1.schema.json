@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Project-owned manual product paths v1",
+  "type": "object", "additionalProperties": false,
+  "required": ["kind", "schema_version", "consumer_repository", "targets", "routes"],
+  "properties": {
+    "kind": {"const": "unaltraweb.manual-product-paths"},
+    "schema_version": {"type": "integer", "const": 1},
+    "consumer_repository": {"oneOf": [
+      {"type": "null"},
+      {"type": "object", "additionalProperties": false, "required": ["host", "repository", "remote"],
+       "properties": {"host": {"enum": ["github.com", "bitbucket.org"]}, "repository": {"type": "string"}, "remote": {"type": "string"}}}
+    ]},
+    "targets": {"type": "object", "minProperties": 1, "maxProperties": 32, "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {"oneOf": [
+        {"type": "object", "additionalProperties": false, "required": ["driver"], "properties": {"driver": {"const": "local"}}},
+        {"$ref": "publication-policy-v1.schema.json#/$defs/github"},
+        {"type": "object", "additionalProperties": false, "required": ["driver", "bucket", "region", "endpoint", "visibility", "audiences", "auth_ref"],
+         "properties": {"driver": {"const": "s3"}, "bucket": {"type": "string"}, "region": {"$ref": "#/$defs/name"},
+           "endpoint": {"type": "string", "pattern": "^https://[^\\s]+$"}, "visibility": {"const": "private"},
+           "audiences": {"$ref": "publication-policy-v1.schema.json#/$defs/audiences"}, "auth_ref": {"$ref": "#/$defs/name"}}}
+      ]}},
+    "routes": {"type": "object", "minProperties": 1, "maxProperties": 64, "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {"type": "object", "additionalProperties": false, "required": ["target"],
+        "properties": {"target": {"$ref": "#/$defs/name"}, "folder": {"type": "string", "minLength": 1, "maxLength": 512}}}}
+  },
+  "$defs": {"name": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$"}}
+}

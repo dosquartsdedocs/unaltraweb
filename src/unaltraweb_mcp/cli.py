@@ -67,6 +67,7 @@ PACKAGE_ONLY_MCP_COMMANDS = {
     "manual-authoring-capabilities",
     "manual-editorial-quality-check",
     "manual-pdf-preview-clean",
+    "manual-product-plan",
     "manual-source-quality-check",
     "new-web",
     "preview-start",
@@ -330,6 +331,9 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     if command == "manual-context-export":
         return print_json(tools.manual_context_export(project, factory, args.name, language=args.language,
                           chapters=args.chapter, sections=args.section), enforce_ok=True)
+    if command == "manual-product-plan":
+        return print_json(tools.manual_product_plan(project, args.function, expected_sha256=args.expected_sha256,
+                          manifest=args.manifest, manifest_sha256=args.manifest_sha256), enforce_ok=True)
     if command == "manual-pdf-preview-prepare":
         return print_json(tools.manual_pdf_preview_prepare(project, factory), enforce_ok=True)
     if command == "manual-pdf-preview-clean":
@@ -530,6 +534,12 @@ def build_parser() -> argparse.ArgumentParser:
     computation_render.add_argument("--stale-only", action="store_true")
 
     mcp_sub.add_parser("manual-computation-render-figures")
+
+    products = mcp_sub.add_parser("manual-product-plan", help="Inspect product routes or verify a retained manifest, offline")
+    products.add_argument("--function", default="")
+    products.add_argument("--expected-sha256", default="", help="Reviewed manual-products.json SHA-256")
+    products.add_argument("--manifest", default="", help="Project-relative product manifest under dist/ or sandbox/")
+    products.add_argument("--manifest-sha256", default="")
 
     context_export = mcp_sub.add_parser("manual-context-export", help="Retain a resolved manual context v1 package; no rendering")
     context_export.add_argument("--name", required=True)
