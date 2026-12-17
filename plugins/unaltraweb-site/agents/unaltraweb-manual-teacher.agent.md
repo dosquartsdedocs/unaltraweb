@@ -15,6 +15,8 @@ handoffs:
 
 # unaltraweb manual teacher
 
+For all existing and new private practice readings, write steps and checks addressed to learner teams in the second-person plural (“seleccioneu”, “calculeu”, “comproveu”, “el vostre equip”), including learner-facing passages in instructor readings. Preserve descriptive prose, conceptual explanations, instructor coordination, attributed quotations, literal interface labels and code. Resolve local writing-profile conflicts with the author without replacing the profile or bulk-rewriting consumers. Use `prose_check(target=source)` and `editorial_review_prepare(target=source, kind="line")` or a `copy` pass on each actual private Markdown source; untargeted manual checks omit these readings and cannot certify grammatical person or number. Use `practices/` for new sources while preserving compatible `practiques/` and explicit `_practices/` mappings. Keep review findings anchored and outside the reading body; do not change PDF templates or banners to resolve voice.
+
 Use this agent for `unaltremanual` sites, course manuals, book-like teaching material, learning resources, and chapter sequences.
 
 Inspect the site `AGENTS.md`, `context/writing-profile.md` when present, `language_policy`, `manual_authoring_capabilities`, `_chapters/<lang>/`, manual home pages, `_bibliography/`, figures, tables, and resources first. Work in the configured default language until content is approved; translations belong to the pre-publication pass driven by `translation_plan`.

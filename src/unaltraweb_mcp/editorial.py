@@ -41,8 +41,10 @@ PROFILES = {
         "voice": "impersonal", "purpose": "Conceptual understanding and practical learning.",
         "guidance": ["Use connected explanatory prose and active, concrete subjects.",
                      "Publication references such as 'En aquest manual…' are legitimate.",
-                     "Reader-facing imperatives are appropriate in procedures; connect theory, examples and practice."],
-        "examples": ["En aquest manual s'explica…", "Selecciona la capa…"],
+                     "Reader-facing imperatives are appropriate in procedures; connect theory, examples and practice.",
+                     "In all private practice readings (Llegiu-me, LEEME and README), existing and new, use second-person plural for steps and checks addressed to learner teams: 'seleccioneu', 'calculeu', 'comproveu'. This includes learner-facing passages in instructor readings.",
+                     "This practice convention does not change descriptive prose, conceptual explanations, instructor coordination, attributed quotations, literal interface labels or code. Review the selected private source explicitly; mechanical diagnostics do not certify grammatical person or number."],
+        "examples": ["En aquest manual s'explica…", "Seleccioneu la capa…"],
     },
     "unaltredocs": {
         "voice": "impersonal", "purpose": "Task-oriented technical and operational reference.",
