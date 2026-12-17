@@ -143,6 +143,9 @@ def main() -> int:
             "unaltraweb_mcp/practice-artifact-storage-v1.schema.json",
             "unaltraweb_mcp/practice-artifact-storage-v2.schema.json",
             "unaltraweb_mcp/practice-artifact-storage-v3.schema.json",
+            "unaltraweb_mcp/manual_products.py",
+            "unaltraweb_mcp/manual-product-paths-v1.schema.json",
+            "unaltraweb_mcp/scaffolds/profiles/unaltremanual/.unaltraweb/manual-products.json",
             "unaltraweb_mcp/product-publication-v1.schema.json",
             "unaltraweb_mcp/publication-policy-v1.schema.json",
             "unaltraweb_mcp/scaffolds/common/.unaltraweb/practice-artifacts.json",
@@ -263,6 +266,9 @@ def main() -> int:
             if not created["ok"]:
                 raise RuntimeError(f"new-web failed for {profile} from clean wheel: {created}")
             source_policy = json.loads((profile_site / ".unaltraweb/source-checks.json").read_bytes())
+            product_policy = profile_site / ".unaltraweb/manual-products.json"
+            if product_policy.exists() != (profile == "unaltremanual"):
+                raise RuntimeError("Only a new teaching manual should include a product path policy")
             if source_policy["profile"] != profile:
                 raise RuntimeError("Source-CI policy did not declare the generated profile")
             if not (profile_site / ".github/workflows/source-checks.yml").is_file():
