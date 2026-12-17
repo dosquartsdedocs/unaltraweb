@@ -517,6 +517,18 @@ def run_server(project: Path, factory: Path) -> None:
         """Verified consumer repository buckets and explicit private/public storage capability."""
         return Path(__file__).with_name("practice-artifact-storage-v2.schema.json").read_text(encoding="utf-8")
 
+    @mcp.resource("web://manual-product-paths-schema")
+    def manual_product_paths_schema_resource() -> str:
+        """Manual-owned product functions, folders and destinations."""
+        return Path(__file__).with_name("manual-product-paths-v1.schema.json").read_text(encoding="utf-8")
+
+    @mcp.tool()
+    def manual_product_plan(function: str = "", expected_sha256: str = "", manifest: str = "",
+                            manifest_sha256: str = "") -> dict[str, Any]:
+        """Inspect the manual's product routes, or verify a selected manifest and plan its destinations offline."""
+        return tools.manual_product_plan(project, function, expected_sha256=expected_sha256,
+                                         manifest=manifest, manifest_sha256=manifest_sha256)
+
     @mcp.resource("web://product-publication-schema")
     def product_publication_schema_resource() -> str:
         """Adopted gaContExt product-publication v1, with destination-neutral byte identity."""

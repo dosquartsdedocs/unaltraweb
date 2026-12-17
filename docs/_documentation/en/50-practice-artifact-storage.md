@@ -10,6 +10,70 @@ weight: 685
 permalink: /practice-artifact-storage/
 ---
 
+## Route products by teaching function
+
+Each `unaltremanual` can version `.unaltraweb/manual-products.json`. The manual
+scaffold starts with local destinations; it needs no cloud account. Use `manual`
+for the complete book, `practices` for classroom packages, `assignments` for task
+statements, `data_teams` for one ZIP per zone in a single folder, `itemarium` for
+selected question-bank exports, and `sources` for recoverable originals. A manual
+may omit functions, add its own or select a different destination for each.
+Itemarium exports locally: routing an export never opens its database or uploads
+anything when the application closes.
+
+For example, this course keeps the book locally and selects private S3 storage
+for exported banks. The S3 bucket must match the verified Git remote's repository
+slug. `auth_ref` names a separate host binding; credentials do not belong here.
+
+```json
+{
+  "kind": "unaltraweb.manual-product-paths",
+  "schema_version": 1,
+  "consumer_repository": {"remote": "origin", "host": "github.com", "repository": "example/course"},
+  "targets": {
+    "disk": {"driver": "local"},
+    "archive": {"driver": "s3", "endpoint": "https://s3.example.org", "region": "eu-west-1",
+                "bucket": "course", "visibility": "private", "audiences": ["private"], "auth_ref": "course-archive"}
+  },
+  "routes": {
+    "manual": {"target": "disk", "folder": "sandbox/manual"},
+    "itemarium": {"target": "archive", "folder": "itemarium"}
+  }
+}
+```
+
+For `github-release`, use the existing publication-policy target fields
+(`repository`, `release`, `visibility`, `audiences`, `auth_ref`) and just `target`
+on the route: Release assets have no folders. S3-compatible hosts use the same
+private selected-file layout, including S4. Folder names belong to the course.
+Avoid repeating the repository, language or upload date unless two editions
+really need distinguishing.
+
+Inspect the versioned policy through MCP `manual_product_plan()` or the CLI:
+
+```bash
+unaltraweb-mcp --project /absolute/course mcp manual-product-plan
+unaltraweb-mcp --project /absolute/course mcp manual-product-plan --function itemarium \
+  --expected-sha256 "$POLICY_SHA256" --manifest sandbox/exports/bank/product.json \
+  --manifest-sha256 "$MANIFEST_SHA256"
+```
+
+The second call verifies a retained product-publication v1 manifest against its
+files and audience. Private S3 plans list the keys of `role:output` files only;
+the example maps `bank.zip` to `s3://course/itemarium/bank.zip`. Local plans list
+workspace-relative destinations. Release plans use the existing content-addressed
+assets and manifest. Each remote route returns the exact native `publication_policy`
+and its canonical `policy_sha256` for the selected operator. Review the plan before
+an authenticated transfer; planning never writes files, changes permissions or
+publishes a site. From the core, `make manual-product-plan` takes
+`MCP_CONSUMER_WORKSPACE` and the optional `PRODUCT_FUNCTION`, `PRODUCT_POLICY_SHA256`,
+`PRODUCT_MANIFEST` and `PRODUCT_MANIFEST_SHA256`.
+
+Older `.unaltraweb/practice-artifacts.json` policies still describe their original
+admissions and locators. A new route does not redirect an old receipt or copy or
+remove its objects. For a new practice admission, select the publication target
+returned for that function.
+
 ## Choose a destination for each artifact
 
 One course can keep a student guide in a public GitHub Release, a large data ZIP

@@ -73,6 +73,7 @@ unaltraweb_mcp = [
   "product-publication-v1.schema.json",
   "publication-policy-v1.schema.json",
   "manual-context-v1.schema.json",
+  "manual-product-paths-v1.schema.json",
   "practice-verifier-runtime.json",
   "source-check-policy-v1.schema.json",
   "artifact-storage-v1.schema.json",
@@ -87,4 +88,5 @@ unaltraweb_mcp = [
   "scaffolds/profiles/*/*.tmpl",
   "scaffolds/profiles/*/**/*",
   "scaffolds/profiles/*/**/.gitkeep",
+  "scaffolds/profiles/unaltremanual/.unaltraweb/*.json",
 ]

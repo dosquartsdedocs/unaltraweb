@@ -1,0 +1,14 @@
+{
+  "kind": "unaltraweb.manual-product-paths",
+  "schema_version": 1,
+  "consumer_repository": null,
+  "targets": {"local": {"driver": "local"}},
+  "routes": {
+    "manual": {"target": "local", "folder": "sandbox/manual"},
+    "practices": {"target": "local", "folder": "sandbox/practices"},
+    "assignments": {"target": "local", "folder": "sandbox/assignments"},
+    "data_teams": {"target": "local", "folder": "sandbox/data_teams"},
+    "itemarium": {"target": "local", "folder": "sandbox/itemarium"},
+    "sources": {"target": "local", "folder": "sandbox/sources"}
+  }
+}

@@ -91,6 +91,7 @@ baseline format nor runtime cleanup changes.
 | Resource | Description |
 | --- | --- |
 | `web://manual-context-schema` | Portable manual context v1 schema, byte-identical to the reviewed Itemarium consumer contract. |
+| `web://manual-product-paths-schema` | Repository-owned product functions, destinations and folders for a teaching manual. |
 | `web://practice-edition-schema` | Versioned Web recipient/edition configuration, separate from the producer-owned GIS descriptor. |
 | `web://practice-tabular-edition-schema` | Explicit v2 tabular-file composition without a GIS descriptor, runtime or calculation. |
 | `web://input-preparation-schema` | Versioned, hash-bound early input hydration configuration; separate from source-only CI. |
@@ -128,6 +129,12 @@ baseline format nor runtime cleanup changes.
 | `web://new-web-scaffolds` | Package-owned scaffold availability and contract paths for every supported site profile. |
 
 ## Tools
+
+`manual_product_plan()` lists the routes in the bound manual's
+`.unaltraweb/manual-products.json`. Select `function`, `expected_sha256`,
+`manifest` and `manifest_sha256` to verify the retained bytes and plan the exact
+destinations. It never requests credentials or starts a transfer. See
+[manual product paths](../_documentation/en/50-practice-artifact-storage.md#route-products-by-teaching-function).
 
 Durable practice storage uses the public `unaltraweb-practice-artifacts` CLI and
 `artifact_publication` Python API (`plan`, `stage`, `publish`, `verify`). The
@@ -228,6 +235,7 @@ without a portable edition context; HTTPS and internal anchors remain intact.
 | Tool | Notes |
 | --- | --- |
 | `manual_context_export` | Create-only export of the bound manual's selected language/chapter refs/exact section IDs; returns a retained tar.gz and real SHA256. No arbitrary root, renderer, publication or Itemarium runtime dependency. See [context export](../_documentation/en/47-manual-context.md). |
+| `manual_product_plan` | Inspect the course's routes or verify a retained product's bytes and plan its local, S3 or Release destination. |
 | `manual_practice_compose` | A v1 GIS configuration selects native verified closure; explicit v2 tabular configuration selects exact material hashes/sizes/roles/recipients. Both select two approved readings and optional editable-SVG resources, then deliver a sealed independent PDF and ZIP per recipient with create-only receipts. |
 | `runtime_identity` | Observe the actual serving instance, startup/current package evidence and selected/observed images; never prepare a runtime or inspect site content. |
 | `runtime_drain` | With `confirm=true`, stop admission on this connection; then close stdio and verify exact container/session resource termination. It is not workspace-wide down. |
