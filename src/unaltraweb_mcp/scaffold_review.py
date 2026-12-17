@@ -2,6 +2,7 @@
 
 No arbitrary replacement bytes or force mode. Local ignore order is retained;
 workflow edits replace only declared scalar pins and retain required controls.
+The source-report fourteen-day exception requires its own explicit review mode.
 """
 from __future__ import annotations
 
@@ -21,6 +22,7 @@ PINS = {
     ),
 }
 MODES = {".gitignore": ("keep", "prepend-package"), **{path: ("pins-only",) for path in PINS}}
+MODES[".github/workflows/source-checks.yml"] += ("pins-only-retain-14-days",)
 HASH_FIELDS = ("baseline_sha256", "local_sha256", "payload_sha256", "result_sha256")
 
 
@@ -60,7 +62,28 @@ def _required_controls(local, package):
     return type(local) is type(package) and local == package
 
 
-def _workflow_pins(path, local, payload):
+def _source_report_retention_target(original, target):
+    """Compare one reviewed 14-day report against the otherwise exact controls."""
+    target = copy.deepcopy(target)
+    for document, days in ((original, 14), (target, 7)):
+        steps = _value(document, ("jobs", "public-sources", "steps"))
+        if not isinstance(steps, list):
+            raise ValueError("Source-report retention review requires ordered steps")
+        reports = [step for step in steps if isinstance(step, dict)
+                   and step.get("name") == "Retain source-check reports"]
+        if len(reports) != 1:
+            raise ValueError("Source-report retention review requires exactly one named report step")
+        settings = reports[0].get("with")
+        retention = settings.get("retention-days") if isinstance(settings, dict) else None
+        if type(retention) is not int or retention != days:
+            raise ValueError("Source-report retention review requires local 14 days and package 7 days")
+    # Only the validation copy changes. The upstream payload/hash and all local
+    # non-pin bytes, including retention, remain untouched by the transaction.
+    reports[0]["with"]["retention-days"] = 14
+    return target
+
+
+def _workflow_pins(path, local, payload, mode):
     import yaml
     import re
     class WorkflowLoader(yaml.SafeLoader):
@@ -84,6 +107,8 @@ def _workflow_pins(path, local, payload):
         if len(tokens) > 10000 or any(isinstance(token, (yaml.AliasToken, yaml.AnchorToken, yaml.TagToken)) for token in tokens):
             raise ValueError("Workflow review does not accept aliases, anchors, explicit tags or oversized token trees")
     original, target = load(current), load(incoming)
+    if mode == "pins-only-retain-14-days":
+        target = _source_report_retention_target(original, target)
     node = yaml.compose(current, Loader=WorkflowLoader)
     changes = []
     for parts in PINS[path]:
@@ -130,7 +155,7 @@ def resolve(path, mode, local, payload):
         return payload + (b"" if payload.endswith(b"\n") else b"\n") + local
     import yaml
     try:
-        return _workflow_pins(path, local, payload)
+        return _workflow_pins(path, local, payload, mode)
     except (KeyError, TypeError, RecursionError, yaml.YAMLError) as exc:
         raise ValueError("Unsupported workflow structure for pins-only review") from exc
 

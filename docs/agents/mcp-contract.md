@@ -400,6 +400,17 @@ unknown modes and version guards cannot be overridden. The resolved dry-run has
 its own hash, mandatory on apply together with the same review and confirmation.
 The manifest records the real upstream baseline and reviewed-result receipts;
 subsequent plans remain honest about customization. CLI uses `--review-json JSON`.
+For `.github/workflows/source-checks.yml` only, the separate explicit
+`pins-only-retain-14-days` mode preserves an existing integer `retention-days: 14`
+on the single `Retain source-check reports` step when the package requires seven
+days. It changes only the two normal pins; the report's action, failure handling,
+paths and all other mandatory controls must still match the package. Duplicate
+report steps, other retention values/types, different action pins and changed
+package retention defaults remain conflicts. Ordinary `pins-only` and the
+seven-day scaffold/CI policy are unchanged. The review binds all four hashes and
+the chosen mode; its receipt retains the real seven-day upstream baseline, not
+the customized result's hash. This producer capability is not retroactive to
+already published packages or connected clients.
 See [scaffold-closeout-118.md](scaffold-closeout-118.md) for the public migration
 sequence and the independently selected native `core_gem_version`.
 

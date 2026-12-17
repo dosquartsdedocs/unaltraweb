@@ -39,6 +39,19 @@ results; it never accepts an arbitrary replacement or ignores a conflict.
 Local ignore order/negations and workflow controls are preserved, and stale
 reviews fail before mutation. The same manifest-last transaction and recovery
 guards apply. Subsequent plans retain the customization visibly.
+
+The source-check workflow has one additional explicit review mode:
+`pins-only-retain-14-days`. It preserves an existing integer `retention-days: 14`
+on the single `Retain source-check reports` step while updating only the package
+and checker-image pins. All other required controls, including the upload action,
+report paths and failure handling, must still match the package. Other retention
+values, duplicate report steps and unrelated action changes remain conflicts.
+The ordinary `pins-only` mode and the seven-day default for new sites are
+unchanged. The reviewed result keeps the actual upstream baseline and records
+the local customization; it does not rewrite the baseline to conceal it.
+An installed package must contain this mode before it can offer the resolution.
+Existing releases and running clients do not acquire it from a source edit.
+
 See the [owner migration record](https://github.com/dosquartsdedocs/unaltraweb/blob/main/docs/agents/scaffold-closeout-118.md)
 for the plan/review/apply sequence, acceptance and publication status.
 
