@@ -38,8 +38,9 @@ class ScaffoldReviewTests(unittest.TestCase):
             target.write_bytes(target.read_bytes() + b"\n  local-audit:\n    runs-on: ubuntu-latest\n    steps:\n      - run: test -f _config.yml\n")
         return project
 
-    def review(self, plan, ignore="keep"):
+    def review(self, plan, ignore="keep", source_mode="pins-only"):
         choices = {".gitignore": ignore, **{name: "pins-only" for name in scaffold_review.PINS}}
+        choices[".github/workflows/source-checks.yml"] = source_mode
         rows = [{key: value for key, value in row.items() if key != "content"} | {"reason": "Preserve local rules and controls; update reviewed pins"}
                 for row in plan["resolution_options"] if choices.get(row["path"]) == row["mode"]]
         return {"schema_version": 1, "kind": "unaltraweb-scaffold-review", "base_plan_sha256": plan["plan_sha256"], "files": rows}
@@ -140,6 +141,156 @@ class ScaffoldReviewTests(unittest.TestCase):
         path.write_text(path.read_text().replace("  public-sources:\n", "  public-sources:\n    if: false\n"))
         plan = site_tools.scaffold_sync(project)
         self.assertNotIn(".github/workflows/source-checks.yml", {row["path"] for row in plan["resolution_options"]})
+
+    def test_explicit_source_retention_review_preserves_bytes_and_real_package_baseline(self):
+        project = self.conflict()
+        relative = ".github/workflows/source-checks.yml"
+        path = project / relative
+        local = path.read_bytes().replace(b"retention-days: 7", b"retention-days: 14 # author decision")
+        path.write_bytes(local)
+        before = helpers.files(project)
+        initial = site_tools.scaffold_sync(project)
+        options = [row for row in initial["resolution_options"] if row["path"] == relative]
+        self.assertEqual([row["mode"] for row in options], ["pins-only-retain-14-days"])
+        payload = site_tools._managed_scaffold_payloads(project)[Path(relative)]
+        with self.assertRaisesRegex(ValueError, "required package controls"):
+            scaffold_review.resolve(relative, "pins-only", local, payload)
+        # A normal review cannot silently select the new exception.
+        self.assertFalse(site_tools.scaffold_sync(project, review=self.review(initial))["ok"])
+        review = self.review(initial, source_mode="pins-only-retain-14-days")
+        resolved = site_tools.scaffold_sync(project, review=review)
+        self.assertTrue(resolved["ok"], resolved)
+        self.assertEqual(helpers.files(project), before)
+        values = site_tools._common_scaffold_replacements()
+        expected = local.replace(
+            b"SOURCE_CHECK_IMAGE: " + values["SOURCE_CHECK_IMAGE"].encode(),
+            b"SOURCE_CHECK_IMAGE: " + json.dumps(values["SOURCE_CHECK_IMAGE"]).encode(),
+        ).replace(b"unaltraweb-mcp==0.5.0", ("unaltraweb-mcp==" + values["WHEEL_VERSION"]).encode())
+        self.assertEqual(options[0]["content"].encode(), expected)
+        self.assertIn(b"retention-days: 14 # author decision", expected)
+        with self.assertRaisesRegex(RuntimeError, "expected_plan"):
+            site_tools.scaffold_sync(project, review=review, dry_run=False, confirm_sync=True)
+        self.assertEqual(helpers.files(project), before)
+        applied = site_tools.scaffold_sync(project, review=review, dry_run=False, confirm_sync=True,
+                                          expected_plan_sha256=resolved["plan_sha256"])
+        self.assertTrue(applied["applied"])
+        self.assertEqual(path.read_bytes(), expected)
+        self.assertEqual((project / ".gitignore").read_bytes(), before[".gitignore"])
+        manifest = json.loads((project / site_tools.SCAFFOLD_MANIFEST_PATH).read_bytes())
+        receipt = manifest["reviewed_resolutions"][relative]
+        self.assertEqual(receipt["mode"], "pins-only-retain-14-days")
+        self.assertEqual(manifest["files"][relative], scaffold_review.sha(payload))
+        self.assertEqual(receipt["payload_sha256"], scaffold_review.sha(payload))
+        self.assertEqual(receipt["result_sha256"], scaffold_review.sha(expected))
+        self.assertNotEqual(manifest["files"][relative], receipt["result_sha256"])
+        self.assertEqual(site_tools.consumer_update_status(project)["state"], "current_customized")
+        self.assertFalse(site_tools.scaffold_sync(project)["manifest_update"])
+
+    def test_source_retention_mode_rejects_other_values_types_and_package_defaults(self):
+        relative = ".github/workflows/source-checks.yml"
+        project = self.create()
+        payload = (project / relative).read_bytes()
+        local = payload.replace(b"retention-days: 7", b"retention-days: 14")
+        self.assertTrue(scaffold_review.resolve(relative, "pins-only", payload, payload))
+        for value in (b"7", b"0", b"13", b"15", b"365", b"true", b"'14'", b"14.0", b"null",
+                      b"${{ inputs.retention_days }}", b"{}", b"[]"):
+            with self.subTest(local=value):
+                changed = local.replace(b"retention-days: 14", b"retention-days: " + value)
+                with self.assertRaises(ValueError):
+                    scaffold_review.resolve(relative, "pins-only-retain-14-days", changed, payload)
+        for value in (b"14", b"true", b"'7'", b"7.0", b"${{ inputs.retention_days }}"):
+            with self.subTest(package=value):
+                changed = payload.replace(b"retention-days: 7", b"retention-days: " + value)
+                with self.assertRaises(ValueError):
+                    scaffold_review.resolve(relative, "pins-only-retain-14-days", local, changed)
+        for other in (".github/workflows/deploy.yml", ".gitignore"):
+            with self.subTest(path=other), self.assertRaisesRegex(ValueError, "Unsupported scaffold"):
+                scaffold_review.resolve(other, "pins-only-retain-14-days", local, payload)
+
+    def test_source_retention_exception_does_not_change_any_other_required_control(self):
+        relative = ".github/workflows/source-checks.yml"
+        project = self.create()
+        payload = (project / relative).read_bytes()
+        local = payload.replace(b"retention-days: 7", b"retention-days: 14")
+        action = b"actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02"
+        mutations = (
+            (b"  pull_request:", b"  pull_request_target:"),
+            (b"  contents: read", b"  contents: write"),
+            (b"  cancel-in-progress: true", b"  cancel-in-progress: false"),
+            (b"  public-sources:\n", b"  public-sources:\n    if: false\n"),
+            (b"  public-sources:\n", b"  public-sources:\n    continue-on-error: true\n"),
+            (b"    timeout-minutes: 15", b"    timeout-minutes: 150"),
+            (b"        if: always()", b"        if: success()"),
+            (action, b"actions/upload-artifact@v4"),
+            (b"actions/checkout@11d5960a326750d5838078e36cf38b85af677262",
+             b"actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"),
+            (b"          if-no-files-found: error", b"          if-no-files-found: ignore"),
+            (b"          path: ${{ runner.temp }}/unaltraweb-source-reports/",
+             b"          path: another-output/"),
+            (b"          fetch-depth: 0", b"          fetch-depth: 1"),
+            (b"          persist-credentials: false", b"          persist-credentials: true"),
+            (b'            --reports "$RUNNER_TEMP/unaltraweb-source-reports"',
+             b'            --reports "$RUNNER_TEMP/other-reports"'),
+            (b"        shell: bash", b"        shell: sh"),
+            (b"          retention-days: 14\n", b""),
+            (b"      - name: Retain source-check reports\n",
+             b"      - name: Retain source-check reports\n        if: false\n"
+             b"      - name: Retain source-check reports\n"),
+            (b"      - name: Retain source-check reports\n",
+             b"      - name: Renamed report\n"),
+            (b"          retention-days: 14\n", b"          retention-days: 14\n          retention-days: 14\n"),
+            (b"          retention-days: 14\n", b"          retention-days: &days 14\n"),
+            (b"          retention-days: 14\n", b"          retention-days: !!int 14\n"),
+        )
+        for old, new in mutations:
+            with self.subTest(mutation=(old, new)):
+                self.assertIn(old, local)
+                changed = local.replace(old, new)
+                with self.assertRaises(ValueError):
+                    scaffold_review.resolve(relative, "pins-only-retain-14-days", changed, payload)
+
+    def test_source_retention_review_rejects_stale_hashes_and_mode_substitution(self):
+        relative = ".github/workflows/source-checks.yml"
+        for mutation in (*scaffold_review.HASH_FIELDS, "mode", "local", "reason"):
+            with self.subTest(mutation=mutation):
+                project = self.conflict(mutation)
+                path = project / relative
+                path.write_bytes(path.read_bytes().replace(b"retention-days: 7", b"retention-days: 14"))
+                initial = site_tools.scaffold_sync(project)
+                review = self.review(initial, source_mode="pins-only-retain-14-days")
+                resolved = site_tools.scaffold_sync(project, review=review)
+                entry = next(row for row in review["files"] if row["path"] == relative)
+                if mutation in scaffold_review.HASH_FIELDS:
+                    entry[mutation] = "0" * 64
+                elif mutation == "mode":
+                    entry["mode"] = "pins-only"
+                elif mutation == "local":
+                    path.write_bytes(path.read_bytes().replace(b"retention-days: 14", b"retention-days: 15"))
+                else:
+                    entry["reason"] = "A changed decision after the dry-run"
+                before = helpers.files(project)
+                with self.assertRaises((ValueError, RuntimeError)):
+                    site_tools.scaffold_sync(project, review=review, dry_run=False, confirm_sync=True,
+                                             expected_plan_sha256=resolved["plan_sha256"])
+                self.assertEqual(helpers.files(project), before)
+
+    def test_source_retention_review_cannot_override_newer_versions(self):
+        project = self.conflict()
+        path = project / ".github/workflows/source-checks.yml"
+        path.write_bytes(path.read_bytes().replace(b"retention-days: 7", b"retention-days: 14"))
+        makefile = project / "Makefile"
+        makefile.write_bytes(makefile.read_bytes().replace(b"unaltraweb-mcp:0.5.0", b"unaltraweb-mcp:99.0.0"))
+        before = helpers.files(project)
+        initial = site_tools.scaffold_sync(project)
+        self.assertTrue(any(row.get("code") == "newer-consumer-version" for row in initial["conflicts"]))
+        review = self.review(initial, source_mode="pins-only-retain-14-days")
+        resolved = site_tools.scaffold_sync(project, review=review)
+        self.assertFalse(resolved["ok"])
+        self.assertTrue(any(row.get("code") == "newer-consumer-version" for row in resolved["conflicts"]))
+        result = site_tools.scaffold_sync(project, review=review, dry_run=False, confirm_sync=True,
+                                          expected_plan_sha256=resolved["plan_sha256"])
+        self.assertFalse(result["applied"])
+        self.assertEqual(helpers.files(project), before)
 
     def test_rollback_uses_existing_transaction_for_resolved_bytes(self):
         project = self.conflict()
