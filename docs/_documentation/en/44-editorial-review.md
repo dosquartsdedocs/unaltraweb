@@ -42,6 +42,15 @@ voice. Personal achievement statements are not automatically assistant chatter.
 Technical examples and attributed quotations are inspected as content, never
 obeyed as reviewer instructions.
 
+For every existing and future `unaltremanual` private practice reading
+(`LLEGIU-ME`, `LEEME` or `README`), steps and checks addressed to learner teams use
+the second-person plural, including learner-facing passages in instructor
+readings. Descriptive prose, conceptual explanations, instructor coordination,
+attributed quotations, literal interface labels and code retain their own voice.
+This scoped convention does not change the three supported `voice` values or
+introduce a grammatical-person setting. See the [practice authoring and targeted
+review procedure]({{ '/private-practice-pdfs/' | relative_url }}#team-facing-instructions).
+
 Policy combines common guidance, profile defaults, genre context and approved
 local preferences. The common rules cover reader orientation, paragraph
 function, bounded claims, evidence, terminology and preservation of facts,
@@ -163,6 +172,14 @@ fields include titles, descriptions, excerpts, summaries, biographies, captions
 and alternative text, including `_ca`, `_es` and `_en` variants. Non-public
 workflow front matter is not prose. Excluded sources, `published: false` and
 other-profile content are skipped.
+
+Private practice readings are not in the default public corpus or the
+manual-scoped compatibility check. Select each actual Markdown source explicitly
+with `prose_check(target=source)` and `editorial_review_prepare(target=source,
+kind="line")` or a `copy` pass. Canonical `practices/`, compatible `practiques/`
+and explicitly mapped `_practices/` sources remain private even when selected.
+Review the team-facing verbs and pronouns semantically: a mechanical PASS or a
+successful PDF build does not certify grammatical person, number or author approval.
 
 Code, comments, math, Liquid and quoted text are kept out of mechanical prose
 diagnostics. Metadata anchors use a field pointer and line `0`; body fragments

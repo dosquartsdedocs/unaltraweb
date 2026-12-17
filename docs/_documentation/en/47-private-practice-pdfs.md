@@ -85,6 +85,79 @@ not translate reading names or change their language/recipient identities.
 Keep historical runs, receipts, ZIP contents and remote keys at their exact
 original paths; source migration requires a separate reviewed consumer change.
 
+## Team-facing instructions
+
+In **all existing and future** `unaltremanual` practice readings (`LLEGIU-ME`,
+`LEEME` and `README`), write steps and checks addressed to learner teams in the
+**second-person plural**. This applies to student readings and learner-facing
+passages, including assignment text, inside instructor readings. In Catalan,
+use “seleccioneu”, “calculeu”, “comproveu” and “el vostre equip”, not “selecciona”,
+“calcula”, “comprova” or “el teu equip”. Use language-appropriate plural forms;
+where English “you” does not distinguish number, identify the team when needed.
+
+The convention concerns the addressee of an instruction, not every sentence or
+every occurrence of a verb. Keep descriptive prose and conceptual explanations
+in their explanatory voice. Do not rewrite instructor coordination, attributed
+quotations, literal menu labels, commands, code, filenames or links to make them
+look plural. For example:
+
+```markdown
+La capa representa els municipis i conserva el codi territorial.
+
+1. Seleccioneu la capa i comproveu-ne el CRS.
+2. Calculeu l'indicador i justifiqueu la decisió del vostre equip.
+
+La citació original es conserva: «Selecciona la capa».
+```
+
+### Existing and new manuals
+
+New manual scaffolds include this convention in `context/writing-profile.md`.
+For an existing manual, read its local `AGENTS.md` and writing profile first.
+Resolve any conflicting singular instruction with the author in the selected
+source and, where needed, a focused update to that local profile. Preserve its
+audience, terminology and other editorial decisions; never replace the whole
+file with the scaffold. The producer's editorial policy, manual writing guidance
+and authoring capabilities expose the convention without requiring a source
+directory migration or a scaffold update. Existing installed runtimes receive
+new producer guidance only through a separately reviewed package integration.
+This is not a mass rollout or permission to rewrite consumer content.
+
+The instruction convention is editorial, not a PDF layout setting or a new
+`voice` enum. Do not change the renderer or select a different banner layout to
+change the grammatical addressee.
+
+### Review each private source
+
+Run the shared checks with the **actual source file**, not its directory:
+
+```text
+prose_check(target="practices/accessibility/ca/alumnat/LLEGIU-ME.md")
+editorial_review_prepare(
+  target="practices/accessibility/ca/alumnat/LLEGIU-ME.md",
+  kind="line"
+)
+```
+
+Use the existing `practiques/` path or explicit `_practices/` reading mapping
+when that is the author-owned source; do not rename it for review. Review
+student and instructor sources separately. Untargeted `prose_check`,
+`manual_editorial_quality_check` and a site-wide PASS do not cover private
+readings. The prepared `line` or `copy` pass includes the effective profile,
+local writing guidance and exact source anchors. Check verbs, pronouns and team
+referents only in passages addressed to the learner team; inspect surrounding
+description and quotations before suggesting a change.
+
+Record only exact anchored findings with the prepared `source_digest` and
+revision. Keep earlier decisions and resolve findings explicitly; an empty pass
+is valid. After substantive edits, repeat the selected checks and review the PDF
+from a new retained run before author approval. Neither mechanical diagnostics
+nor a successful `manual_practice_pdf_build` certifies grammatical person,
+number or editorial approval. Keep review notes outside the reading body and
+preserve earlier sources, receipts, PDFs and ZIPs.
+
+## Reading body example
+
 ```markdown
 ---
 title: Compare two routes
