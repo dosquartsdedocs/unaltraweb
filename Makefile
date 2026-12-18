@@ -151,7 +151,7 @@ practice-artifact-plan practice-artifact-stage: ## Plan/stage one explicitly rou
 	@set --; if test "$@" = practice-artifact-stage; then set -- --stage "$$PRACTICE_ARTIFACT_STAGE"; fi; PYTHONPATH="$(CURDIR)/src" $(PYTHON) -m unaltraweb_mcp.artifact_publication "$(@:practice-artifact-%=%)" --project "$(PROJECT)" --config "$$PRACTICE_ARTIFACT_CONFIG" --sha256 "$$PRACTICE_ARTIFACT_SHA256" --artifact "$$PRACTICE_ARTIFACT_ID" "$$@"
 
 manual-product-plan: ## Inspect the bound manual's routes or a selected product without network access
-	@PYTHONPATH="$(CURDIR)/src" $(PYTHON) -m unaltraweb_mcp.cli --project "$(PROJECT)" mcp manual-product-plan --function "$$PRODUCT_FUNCTION" --expected-sha256 "$$PRODUCT_POLICY_SHA256" --manifest "$$PRODUCT_MANIFEST" --manifest-sha256 "$$PRODUCT_MANIFEST_SHA256"
+	@PYTHONPATH="$(CURDIR)/src" $(PYTHON) -m unaltraweb_mcp.cli --project "$(PROJECT)" mcp manual-product-plan --function "$$PRODUCT_FUNCTION" --expected-sha256 "$$PRODUCT_POLICY_SHA256" --manifest "$$PRODUCT_MANIFEST" --manifest-sha256 "$$PRODUCT_MANIFEST_SHA256" --assessment "$$PRODUCT_ASSESSMENT" --assessment-sha256 "$$PRODUCT_ASSESSMENT_SHA256"
 
 distribution-release-check: ## Require every selected component to be ready for coordinated publication
 	@PYTHONPATH="$(CURDIR)/src" $(PYTHON) scripts/validate_distribution.py --require-release-ready
@@ -282,7 +282,7 @@ manual-practice-compose: ## Compose private recipient ZIPs from a consumer editi
 	@PYTHONPATH="$(CURDIR)/src" python3 -m unaltraweb_mcp.cli mcp manual-practice-compose --config "$${PRACTICE_EDITION_CONFIG}" $(if $(filter 1 true TRUE yes YES,$(PRACTICE_DRY_RUN)),--dry-run,)
 
 manual-practice-pdf-build: export MANUAL_PDF_IMAGE := $(value MANUAL_PDF_IMAGE)
-manual-practice-pdf-build: ## Build one private practice reading in a retained sandbox job
+manual-practice-pdf-build: ## Build one private practice reading or annual practical exam PDF
 	@PYTHONPATH="$(CURDIR)/src" $(PYTHON) "$(CURDIR)/scripts/manual/practice_pdf.py" --project "$(PROJECT)"
 
 mcp-manual-pdf-preview-prepare: ## Stage ignored PDF and cover copies for local Jekyll review

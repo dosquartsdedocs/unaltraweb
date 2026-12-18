@@ -23,7 +23,7 @@ import unicodedata
 from markdown_it import MarkdownIt
 import yaml
 
-from . import manual_pdf_preview as fs
+from . import assessments, manual_pdf_preview as fs
 from .docker_mount import docker_bind_mount
 from .editorial_sources import PRACTICE_SOURCE, Reader, canonical, digest, relative_path, strict_json, yaml_mapping, private_practice_identity, private_practice_readings
 from .processes import run_process
@@ -62,6 +62,14 @@ def validate_request(source: str, version: str, run: str = "", *, identity=None)
 
 def validate_source_request(project: Path, source: str, version: str, run: str = ""):
     relative_path(source)
+    exam = assessments.exam_source(source)
+    if exam:
+        edition, variant = exam
+        if version != edition.version or (run and not NAME_RE.fullmatch(run)):
+            raise ValueError("Select the source edition's exact version and a safe optional run name")
+        fs._require_generated_path(project, Path(source), label="Private exam source")
+        audience = "docent" if variant == "solution" else "alumnat"
+        return edition.slug, edition.language, audience, assessments.PDF_NAMES[edition.language][variant]
     with Reader(project) as reader:
         config = yaml_mapping(reader.text("_config.yml"))
     return validate_request(source, version, run, identity=private_practice_identity(config, source))
@@ -378,6 +386,12 @@ def prepare(project: Path, factory: Path, source: str, version: str, image_id: s
         front = yaml_mapping(match.group(1)) if match else {}
         markdown = text[match.end():] if match else text
         metadata = practice_metadata(manual, project, config, front, source, language, audience, version)
+        exam = assessments.exam_source(source)
+        if exam:
+            edition, variant = exam
+            metadata.update(assessments.exam_metadata(edition, variant, front))
+        elif "exam_tools" in front or "exam_session_label" in front:
+            raise ValueError("Use the private annual exam source path for assessment metadata")
         if practice_title_in_body(markdown, metadata):
             metadata["practice-title-in-body"] = True
         identity = private_practice_identity(config, source) or {}
@@ -422,6 +436,8 @@ def prepare(project: Path, factory: Path, source: str, version: str, image_id: s
             files[name] = reader.read("scripts/manual/filters/" + name)
         for name in ("scripts/manual/build_pdf.py", "src/unaltraweb_mcp/practice_pdf.py"):
             reader.read(name)
+        if exam:
+            reader.read("src/unaltraweb_mcp/assessments.py")
         factory_inputs = {path: digest(content) for path, content in reader.cache.items() if content is not None}
     files["source.md"] = markdown.encode()
     files["original.md"] = text.encode()
@@ -433,7 +449,12 @@ def prepare(project: Path, factory: Path, source: str, version: str, image_id: s
                                     "factory_inputs": factory_inputs,
                                     "prepared_inputs": {name: digest(content) for name, content in files.items()}}))
     job = f"sandbox/practiques/{slug}/lectura-{version}-{language}-{audience}-{run or fingerprint[:16]}"
+    kind = "private-practice-pdf"
+    if exam:
+        job = (assessments.RENDERS / edition.path / variant / (run or fingerprint[:16])).as_posix()
+        kind = "private-exam-pdf"
     return {"files": files, "metadata": metadata, "job": job, "basename": basename,
+            "kind": kind,
             "fingerprint": fingerprint, "original_inputs": original_inputs, "factory_inputs": factory_inputs,
             "image_id": image_id, "source": source, "version": version, "language": language, "audience": audience,
             "portable_links": links}
@@ -504,7 +525,8 @@ def build(project: Path, factory: Path, source: str, version: str, *, image: str
                                 "outputs/source.effective.md", "outputs/source.effective.json"}
             actual_paths = {path.removeprefix(f"{job}/") for path in reader.walk(job.as_posix(), include_hidden=True)} - {"receipt.json"}
             if (type(receipt.get("schema_version")) is not int or receipt["schema_version"] != 1
-                    or receipt.get("kind") != "private-practice-pdf"
+                    or receipt.get("kind") != plan["kind"]
+                    or receipt.get("source") != source or receipt.get("version") != version
                     or not isinstance(receipt.get("artifacts"), dict) or set(receipt["artifacts"]) != actual_paths
                     or not required_outputs.issubset(actual_paths)
                     or {path for path in actual_paths if not path.startswith("outputs/")} != expected_inputs
@@ -575,7 +597,7 @@ def build(project: Path, factory: Path, source: str, version: str, *, image: str
                     raise ValueError("Prepared practice snapshot changed during rendering")
                 artifacts[path] = digest(content)
         fs._require_generated_path(project, job, label="Private practice job")
-        receipt = {"schema_version": 1, "kind": "private-practice-pdf", "fingerprint": plan["fingerprint"],
+        receipt = {"schema_version": 1, "kind": plan["kind"], "fingerprint": plan["fingerprint"],
                     "source": source, "version": version, "renderer": identity,
                     "portable_links": plan["portable_links"],
                     "effective_source": {"markdown": "outputs/source.effective.md", "markdown_sha256": artifacts["outputs/source.effective.md"],

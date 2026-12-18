@@ -15,8 +15,9 @@ permalink: /practice-artifact-storage/
 Each `unaltremanual` can version `.unaltraweb/manual-products.json`. The manual
 scaffold starts with local destinations; it needs no cloud account. Use `manual`
 for the complete book, `practices` for classroom packages, `assignments` for task
-statements, `data_teams` for one ZIP per zone in a single folder, `itemarium` for
-selected question-bank exports, and `sources` for recoverable originals. A manual
+statements, `data_teams` for one ZIP per zone in a single folder, `exams` for
+annual practical papers and solutions, `itemarium` for selected banks and PDF
+tests, and `sources` for recoverable originals. A manual
 may omit functions, add its own or select a different destination for each.
 Itemarium exports locally: routing an export never opens its database or uploads
 anything when the application closes.
@@ -73,6 +74,66 @@ Older `.unaltraweb/practice-artifacts.json` policies still describe their origin
 admissions and locators. A new route does not redirect an old receipt or copy or
 remove its objects. For a new practice admission, select the publication target
 returned for that function.
+
+### Archive an assessment edition
+
+Set `assessment_layout` on the two routes that will receive the files. For
+example, a course with a private target named `archive` can add these entries to
+`routes`:
+
+```json
+"exams": {"target": "archive", "folder": "exams", "assessment_layout": "practical-exams"},
+"itemarium": {"target": "archive", "folder": "itemarium", "assessment_layout": "itemarium-exports"}
+```
+
+New manuals start with local folders. Both layouts keep assessments private,
+including the question paper before the sitting. Remote targets must admit the
+`private` audience. The old manifest-based `itemarium` route remains usable for
+previously selected exports; `moodle/` and `tests/` on the new layout are
+reserved for annual editions.
+
+For a practical exam, select the `receipt` and `receipt_sha256` returned by
+[the PDF build](../private-practice-pdfs/#annual-practical-exams). The planner
+checks the edition, variant and sealed PDF bytes. For an Itemarium export, keep
+the original filename and copy the selected file into the course, for example:
+
+```text
+sandbox/assessments/exports/2026-2027/ordinaria/cartografia/r1/ca/moodle/Banc.xml
+sandbox/assessments/exports/2026-2027/ordinaria/cartografia/r1/ca/tests/Test A.pdf
+```
+
+Select one file and its SHA-256. From the course directory, with
+`MCP_CONSUMER_WORKSPACE` set to its absolute path and `CORE` pointing to the
+Unaltraweb source:
+
+```bash
+PLAN=$(make -s -C "$CORE" manual-product-plan)
+export PRODUCT_POLICY_SHA256=$(printf '%s' "$PLAN" | jq -r .config_sha256)
+export PRODUCT_FUNCTION=itemarium
+export PRODUCT_ASSESSMENT='sandbox/assessments/exports/2026-2027/ordinaria/cartografia/r1/ca/tests/Test A.pdf'
+export PRODUCT_ASSESSMENT_SHA256=$(sha256sum -- "$PRODUCT_ASSESSMENT" | cut -d' ' -f1)
+make -s -C "$CORE" manual-product-plan
+```
+
+For an exam PDF use `PRODUCT_FUNCTION=exams`, the receipt path and the receipt
+hash instead. The CLI flags are `--assessment` and `--assessment-sha256`; MCP
+accepts `assessment` and `assessment_sha256`. The resulting private S3 keys for
+this example are:
+
+```text
+exams/2026-2027/ordinaria/cartografia/r1/ca/ENUNCIAT.pdf
+exams/2026-2027/ordinaria/cartografia/r1/ca/RESOLUCIO.pdf
+itemarium/moodle/2026-2027/ordinaria/cartografia/r1/ca/Banc.xml
+itemarium/tests/2026-2027/ordinaria/cartografia/r1/ca/Test A.pdf
+```
+
+The plan lists the exact local `source`, destination and byte hash. For a remote
+target it also returns the v1 `product_manifest` and its canonical SHA-256:
+stage the original bytes at `files[0].path` when using a selected-file operator.
+For S4, retain the manifest and receipt locally; transfer only the selected
+output with create-only writes and authenticated readback. A corrected edition
+gets a new revision. Planning performs no transfer, Moodle import or Itemarium
+database operation.
 
 ## Choose a destination for each artifact
 

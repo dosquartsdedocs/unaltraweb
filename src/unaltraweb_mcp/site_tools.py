@@ -2842,6 +2842,14 @@ def manual_authoring_capabilities(project: Path) -> dict[str, Any]:
                 ),
             },
             {
+                "id": "annual_practical_exams",
+                "syntax": ["sandbox/assessments/sources/2026-2027/ordinaria/cartografia/r1/ca/statement.md",
+                           "exam_tools: [QGIS, LibreOffice Calc, Inkscape]"],
+                "web": "private ignored sources, excluded from Jekyll",
+                "pdf": "practice template with academic year, sitting, tools and statement or instructor solution",
+                "guidance": "Use statement.md and solution.md in the same edition. Build each with manual_practice_pdf_build using the path's version. Select the returned receipt and its SHA-256 in manual_product_plan.",
+            },
+            {
                 "id": "retained_documents",
                 "syntax": ["{% retained_document import-id %}"],
                 "web": "verified PDF object with an accessible download link",
@@ -5249,12 +5257,14 @@ def manual_practice_compose(project: Path, factory: Path, config: str, *, dry_ru
 
 
 def manual_product_plan(project: Path, function: str = "", *, expected_sha256: str = "",
-                        manifest: str = "", manifest_sha256: str = "") -> dict[str, Any]:
+                        manifest: str = "", manifest_sha256: str = "", assessment: str = "",
+                        assessment_sha256: str = "") -> dict[str, Any]:
     from .artifact_handoff_v1 import HandoffError
     from .manual_products import plan
 
     try:
-        return plan(project, function, expected_sha256=expected_sha256, manifest=manifest, manifest_sha256=manifest_sha256)
+        return plan(project, function, expected_sha256=expected_sha256, manifest=manifest, manifest_sha256=manifest_sha256,
+                    assessment=assessment, assessment_sha256=assessment_sha256)
     except (OSError, ValueError, RuntimeError, HandoffError) as exc:
         return {"ok": False, "read_only": True, "publication_performed": False, "error": str(exc)[:4096]}
 

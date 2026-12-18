@@ -22,7 +22,8 @@
       ]}},
     "routes": {"type": "object", "minProperties": 1, "maxProperties": 64, "propertyNames": {"$ref": "#/$defs/name"},
       "additionalProperties": {"type": "object", "additionalProperties": false, "required": ["target"],
-        "properties": {"target": {"$ref": "#/$defs/name"}, "folder": {"type": "string", "minLength": 1, "maxLength": 512}}}}
+        "properties": {"target": {"$ref": "#/$defs/name"}, "folder": {"type": "string", "minLength": 1, "maxLength": 512},
+          "assessment_layout": {"enum": ["practical-exams", "itemarium-exports"]}}}}
   },
   "$defs": {"name": {"type": "string", "pattern": "^[a-zA-Z0-9][a-zA-Z0-9._-]{0,199}$"}}
 }

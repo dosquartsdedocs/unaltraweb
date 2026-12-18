@@ -135,6 +135,10 @@ baseline format nor runtime cleanup changes.
 `manifest` and `manifest_sha256` to verify the retained bytes and plan the exact
 destinations. It never requests credentials or starts a transfer. See
 [manual product paths](../_documentation/en/50-practice-artifact-storage.md#route-products-by-teaching-function).
+Routes may select `assessment_layout` (`practical-exams` or `itemarium-exports`).
+Use `assessment` and `assessment_sha256` instead of the manifest pair to select
+one sealed exam receipt or one original annual Moodle XML/PDF export. The exam
+source and revision are accepted by the existing `manual_practice_pdf_build`.
 
 Durable practice storage uses the public `unaltraweb-practice-artifacts` CLI and
 `artifact_publication` Python API (`plan`, `stage`, `publish`, `verify`). The

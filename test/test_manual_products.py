@@ -65,7 +65,9 @@ class ManualProductPathsTest(unittest.TestCase):
         self.git("remote", "remove", "origin")
         result = self.plan()
         self.assertTrue(result["ok"], result)
-        self.assertEqual(set(result["routes"]), {"manual", "practices", "assignments", "data_teams", "itemarium", "sources"})
+        self.assertEqual(set(result["routes"]), {"manual", "practices", "assignments", "data_teams", "exams", "itemarium", "sources"})
+        self.assertEqual(result["routes"]["exams"]["assessment_layout"], "practical-exams")
+        self.assertEqual(result["routes"]["itemarium"]["assessment_layout"], "itemarium-exports")
         self.assertEqual(result["routes"]["itemarium"]["folder"], "sandbox/itemarium")
         self.assertIsNone(result["routes"]["manual"]["publication_policy"])
         self.assertFalse((self.root / "dist").exists())
@@ -110,5 +112,66 @@ class ManualProductPathsTest(unittest.TestCase):
         self.assertFalse(self.plan()["ok"])
         self.data["routes"]["data_teams"]["folder"] = "data_teams"
         self.s3["bucket"] = "another-course"
+        self.save()
+        self.assertFalse(self.plan()["ok"])
+
+    def annual(self):
+        self.remote()
+        for function, layout in (("exams", "practical-exams"), ("itemarium", "itemarium-exports")):
+            self.data["routes"][function] = {"target": "s3", "folder": function, "assessment_layout": layout}
+        (self.root / "_config.yml").write_text("exclude: [practiques/, sandbox/, dist/]\nunaltraweb:\n  site_profile: unaltremanual\n")
+        return self.save()
+
+    def selection(self, path, content):
+        output = self.root / path
+        output.parent.mkdir(exist_ok=True, parents=True)
+        output.write_bytes(content)
+        return {"expected_sha256": self.save(), "assessment": path, "assessment_sha256": hashlib.sha256(content).hexdigest()}
+
+    def test_explicit_moodle_and_pdf_selections_keep_native_names_and_annualities(self):
+        self.annual()
+        keys = set()
+        for year in ("2025-2026", "2026-2027"):
+            for kind, name in (("moodle", "Banc original.xml"), ("tests", "Test final.pdf")):
+                edition = f"{year}/ordinaria/mapa/r2/ca"
+                args = self.selection(f"sandbox/assessments/exports/{edition}/{kind}/{name}", b"selected bytes")
+                result = self.plan("itemarium", **args)
+                self.assertTrue(result["ok"], result)
+                key = f"itemarium/{kind}/{edition}/{name}"
+                self.assertEqual([row["destination"] for row in result["files"]], [key])
+                self.assertEqual(result["product_manifest"]["audience"], "private")
+                self.assertEqual(result["product_manifest"]["files"][0]["sha256"], args["assessment_sha256"])
+                self.assertFalse(result["publication_performed"])
+                keys.add(key)
+                self.assertFalse(self.plan("itemarium", **{**args, "assessment_sha256": "0"*64})["ok"])
+        self.assertEqual(len(keys), 4)
+        for suffix in ("moodle/test.pdf", "tests/bank.xml", "moodle/sub/bank.xml"):
+            args = self.selection("sandbox/assessments/exports/2026-2027/ordinaria/mapa/r2/ca/" + suffix, b"wrong")
+            self.assertFalse(self.plan("itemarium", **args)["ok"])
+        self.assertFalse(self.plan("itemarium", **self.product("moodle/reserved.xml"))["ok"])
+        self.assertTrue(self.plan("itemarium", **self.product())["ok"])
+
+    def test_sealed_solution_cannot_be_substituted_or_planned_for_public_release(self):
+        self.annual()
+        edition = "2026-2027/extra/mapa/r1/ca"
+        job = f"sandbox/assessments/renders/{edition}/solution/review"
+        pdf = self.selection(f"{job}/outputs/RESOLUCIO.pdf", b"private solution")
+        receipt = {"schema_version": 1, "kind": "private-exam-pdf", "version": "r1",
+                   "source": f"sandbox/assessments/sources/{edition}/solution.md",
+                   "artifacts": {"outputs/RESOLUCIO.pdf": pdf["assessment_sha256"]}}
+        args = self.selection(f"{job}/receipt.json", json.dumps(receipt).encode())
+        result = self.plan("exams", **args)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["files"][0]["destination"], "exams/" + edition + "/RESOLUCIO.pdf")
+        self.assertEqual(result["product_manifest"]["native"]["manifest_sha256"], args["assessment_sha256"])
+        self.assertFalse(self.plan("itemarium", **args)["ok"])
+        self.assertFalse(self.plan("exams", **self.product("receipt.pdf"))["ok"])
+        moved = self.selection(args["assessment"].replace("/solution/", "/statement/"), json.dumps(receipt).encode())
+        self.assertFalse(self.plan("exams", **moved)["ok"])
+        (self.root / pdf["assessment"]).write_bytes(b"edited")
+        self.assertFalse(self.plan("exams", **args)["ok"])
+        self.data["targets"]["public"] = {"driver": "github-release", "repository": "example/course",
+                                          "release": "v1", "auth_ref": "ci", "visibility": "public", "audiences": ["public"]}
+        self.data["routes"]["exams"] = {"assessment_layout": "practical-exams", "target": "public"}
         self.save()
         self.assertFalse(self.plan()["ok"])
