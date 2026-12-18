@@ -387,9 +387,13 @@ def prepare(project: Path, factory: Path, source: str, version: str, image_id: s
         markdown = text[match.end():] if match else text
         metadata = practice_metadata(manual, project, config, front, source, language, audience, version)
         exam = assessments.exam_source(source)
+        exam_binding = {}
         if exam:
+            from .manual_products import exam_repository
+
             edition, variant = exam
             metadata.update(assessments.exam_metadata(edition, variant, front))
+            exam_binding["exam_repository"] = exam_repository(project, reader)
         elif "exam_tools" in front or "exam_session_label" in front:
             raise ValueError("Use the private annual exam source path for assessment metadata")
         if practice_title_in_body(markdown, metadata):
@@ -438,12 +442,13 @@ def prepare(project: Path, factory: Path, source: str, version: str, image_id: s
             reader.read(name)
         if exam:
             reader.read("src/unaltraweb_mcp/assessments.py")
+            reader.read("src/unaltraweb_mcp/manual_products.py")
         factory_inputs = {path: digest(content) for path, content in reader.cache.items() if content is not None}
     files["source.md"] = markdown.encode()
     files["original.md"] = text.encode()
     files["portable-links.json"] = canonical(links)
     files["metadata.yml"] = yaml.safe_dump(metadata, allow_unicode=True, sort_keys=False).encode()
-    files["request.json"] = canonical({"basename": basename, "filters": list(FILTERS), "portable_links": "portable-links.json"})
+    files["request.json"] = canonical({"basename": basename, "filters": list(FILTERS), "portable_links": "portable-links.json", **exam_binding})
     fingerprint = digest(canonical({"schema_version": 1, "source": source, "version": version,
                                     "image_id": image_id, "original_inputs": original_inputs,
                                     "factory_inputs": factory_inputs,
@@ -454,7 +459,7 @@ def prepare(project: Path, factory: Path, source: str, version: str, image_id: s
         job = (assessments.RENDERS / edition.path / variant / (run or fingerprint[:16])).as_posix()
         kind = "private-exam-pdf"
     return {"files": files, "metadata": metadata, "job": job, "basename": basename,
-            "kind": kind,
+            "kind": kind, "exam_binding": exam_binding,
             "fingerprint": fingerprint, "original_inputs": original_inputs, "factory_inputs": factory_inputs,
             "image_id": image_id, "source": source, "version": version, "language": language, "audience": audience,
             "portable_links": links}
@@ -527,6 +532,7 @@ def build(project: Path, factory: Path, source: str, version: str, *, image: str
             if (type(receipt.get("schema_version")) is not int or receipt["schema_version"] != 1
                     or receipt.get("kind") != plan["kind"]
                     or receipt.get("source") != source or receipt.get("version") != version
+                    or not plan["exam_binding"].items() <= receipt.items()
                     or not isinstance(receipt.get("artifacts"), dict) or set(receipt["artifacts"]) != actual_paths
                     or not required_outputs.issubset(actual_paths)
                     or {path for path in actual_paths if not path.startswith("outputs/")} != expected_inputs
@@ -597,7 +603,7 @@ def build(project: Path, factory: Path, source: str, version: str, *, image: str
                     raise ValueError("Prepared practice snapshot changed during rendering")
                 artifacts[path] = digest(content)
         fs._require_generated_path(project, job, label="Private practice job")
-        receipt = {"schema_version": 1, "kind": plan["kind"], "fingerprint": plan["fingerprint"],
+        receipt = {"schema_version": 1, "kind": plan["kind"], "fingerprint": plan["fingerprint"], **plan["exam_binding"],
                     "source": source, "version": version, "renderer": identity,
                     "portable_links": plan["portable_links"],
                     "effective_source": {"markdown": "outputs/source.effective.md", "markdown_sha256": artifacts["outputs/source.effective.md"],

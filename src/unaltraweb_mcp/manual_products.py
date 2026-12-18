@@ -10,10 +10,28 @@ from . import artifact_publication as publication
 from . import manual_pdf_preview as fs
 from .artifact_publication import require
 from .artifact_transports import GitHub
-from .editorial_sources import yaml_mapping
+from .editorial_sources import strict_json, yaml_mapping
 
 CONFIG = ".unaltraweb/manual-products.json"
 SCHEMA = "manual-product-paths-v1.schema.json"
+
+
+def repository_id(repository):
+    return f"{repository['host']}/{repository['repository']}" if repository is not None else None
+
+
+def exam_repository(project, reader):
+    """Seal the declared manual identity, independently of mutable storage routes."""
+    raw = reader.read(CONFIG, optional=True)
+    if raw is None:
+        return None
+    tracked, ignored = fs._git_state(project, Path(CONFIG))
+    require(tracked and not ignored, f"The exam repository declaration must come from a versioned {CONFIG}")
+    config = strict_json(raw.decode())
+    require(isinstance(config, dict) and config.get("kind") == "unaltraweb.manual-product-paths"
+            and "consumer_repository" in config, "Invalid manual product policy for this exam")
+    declaration = config["consumer_repository"]
+    return repository_id(publication.consumer_repository(project, declaration)) if declaration is not None else None
 
 
 def resolve_routes(project, config):
@@ -118,12 +136,14 @@ def selected_files(workspace, project, route, repository, function, manifest, ex
             "release_manifest_asset": GitHub.asset_name("product.json", sha, sha) if github else None}
 
 
-def exam_output(workspace, path, expected):
+def exam_output(workspace, path, expected, repository):
     sha, _, raw = workspace.read(path.as_posix(), h.MAX_MANIFEST_BYTES, collect=True)
     require(sha == expected, "Exam receipt differs from its reviewed SHA-256")
     receipt = h.parse_json(raw)
     require(receipt.get("kind") == "private-exam-pdf" and type(receipt.get("schema_version")) is int
             and receipt["schema_version"] == 1, "Select a native annual exam PDF receipt")
+    require("exam_repository" in receipt and receipt["exam_repository"] == repository_id(repository),
+            "Exam receipt belongs to a different manual or has no matching repository binding")
     exam = assessments.exam_source(h.safe_path(receipt.get("source")))
     require(exam is not None, "Exam receipt does not name an annual exam source")
     edition, variant = exam
@@ -147,7 +167,7 @@ def selected_assessment(workspace, project, route, repository, site, selection, 
     issues = private_path_issues(site, source=selection, project=project)
     require(not issues, "; ".join(issues))
     if layout == "practical-exams":
-        edition, kind, source, relative, file_sha = exam_output(workspace, path, expected)
+        edition, kind, source, relative, file_sha = exam_output(workspace, path, expected, repository)
         fs._require_generated_path(project, source, label="Retained exam PDF")
         media_type = "application/pdf"
     else:

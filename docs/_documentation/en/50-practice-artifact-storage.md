@@ -94,7 +94,9 @@ reserved for annual editions.
 
 For a practical exam, select the `receipt` and `receipt_sha256` returned by
 [the PDF build](../private-practice-pdfs/#annual-practical-exams). The planner
-checks the edition, variant and sealed PDF bytes. For an Itemarium export, keep
+checks the edition, variant and sealed PDF bytes. The receipt binds the manual's
+declared Git repository at build time. An exam built without a repository binding
+can be planned locally, but cannot be filed under another course's bucket. For an Itemarium export, keep
 the original filename and copy the selected file into the course, for example:
 
 ```text

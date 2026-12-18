@@ -156,7 +156,7 @@ class ManualProductPathsTest(unittest.TestCase):
         edition = "2026-2027/extra/mapa/r1/ca"
         job = f"sandbox/assessments/renders/{edition}/solution/review"
         pdf = self.selection(f"{job}/outputs/RESOLUCIO.pdf", b"private solution")
-        receipt = {"schema_version": 1, "kind": "private-exam-pdf", "version": "r1",
+        receipt = {"schema_version": 1, "kind": "private-exam-pdf", "version": "r1", "exam_repository": "github.com/example/course",
                    "source": f"sandbox/assessments/sources/{edition}/solution.md",
                    "artifacts": {"outputs/RESOLUCIO.pdf": pdf["assessment_sha256"]}}
         args = self.selection(f"{job}/receipt.json", json.dumps(receipt).encode())
@@ -165,6 +165,9 @@ class ManualProductPathsTest(unittest.TestCase):
         self.assertEqual(result["files"][0]["destination"], "exams/" + edition + "/RESOLUCIO.pdf")
         self.assertEqual(result["product_manifest"]["native"]["manifest_sha256"], args["assessment_sha256"])
         self.assertFalse(self.plan("itemarium", **args)["ok"])
+        other = self.selection(args["assessment"], json.dumps({**receipt, "exam_repository": "github.com/other/course"}).encode())
+        self.assertFalse(self.plan("exams", **other)["ok"])
+        args = self.selection(args["assessment"], json.dumps(receipt).encode())
         self.assertFalse(self.plan("exams", **self.product("receipt.pdf"))["ok"])
         moved = self.selection(args["assessment"].replace("/solution/", "/statement/"), json.dumps(receipt).encode())
         self.assertFalse(self.plan("exams", **moved)["ok"])
