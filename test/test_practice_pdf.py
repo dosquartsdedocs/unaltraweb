@@ -303,6 +303,44 @@ class PracticePdfFixture(unittest.TestCase):
 
 
 class PracticePdfTests(PracticePdfFixture):
+    def test_annual_exams_use_the_practice_template_and_isolate_editions_and_variants(self):
+        jobs = set()
+        for year in ("2025-2026", "2026-2027"):
+            for kind, name, label in (("statement", "ENUNCIAT", "Enunciat"), ("solution", "RESOLUCIO", "Resolució docent")):
+                source = f"sandbox/assessments/sources/{year}/ordinaria/mapa/v1/ca/{kind}.md"
+                path = self.project / source
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(f"---\ntitle: Cartografia\nexam_tools: [QGIS, LibreOffice Calc, Inkscape]\n"
+                                f"exam_session_label: Primera convocatòria\n---\n\n{kind}\n")
+                plan = self.plan(source=source, run="proof")
+                self.assertEqual(plan["kind"], "private-exam-pdf")
+                self.assertEqual(plan["basename"], name)
+                self.assertEqual(plan["metadata"]["exam-edition-line"], f"Curs: {year} · Convocatòria: Primera convocatòria")
+                self.assertIn(label, plan["metadata"]["audience-label"])
+                self.assertIn("QGIS, LibreOffice Calc, Inkscape", plan["metadata"]["exam-tools-line"])
+                self.assertIn("scripts/manual/templates/practice.tex", plan["factory_inputs"])
+                self.assertEqual([f for f in plan["original_inputs"] if f.endswith(".md")], [source])
+                with self.assertRaisesRegex(ValueError, "exact version"):
+                    self.plan(source=source, version="v2")
+                jobs.add(plan["job"])
+        self.assertEqual(len(jobs), 4)
+
+    def test_exam_source_requires_an_ignored_valid_edition_with_visible_metadata(self):
+        source = "sandbox/assessments/sources/2026-2027/ordinaria/mapa/v1/ca/solution.md"
+        path = self.project / source
+        path.parent.mkdir(parents=True)
+        path.write_text("---\ntitle: Mapa\n---\n")
+        with self.assertRaisesRegex(ValueError, "exam_tools"):
+            self.plan(source=source)
+        path.write_text("---\ntitle: Mapa\nexam_tools: [Calc]\npractice_title_only: true\n---\n")
+        with self.assertRaisesRegex(ValueError, "visible"):
+            self.plan(source=source)
+        with self.assertRaisesRegex(ValueError, "Invalid assessment year"):
+            self.plan(source=source.replace("2026-2027", "2026-2028"))
+        subprocess.run(["git", "add", "-f", "--", source], cwd=self.project, check=True)
+        with self.assertRaisesRegex(RuntimeError, "must not be tracked"):
+            self.plan(source=source)
+
     def test_build_returns_pdf_and_receipt_seals_for_new_and_reused_outputs(self):
         with patch.object(practice_pdf, "run_process", side_effect=self.fake_render):
             built = self.build()

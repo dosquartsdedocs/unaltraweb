@@ -20,6 +20,54 @@ the course codes in parentheses beside the subject and the practice version.
 The academic year is omitted. Logos appear only on the first page. This default
 layout is unchanged unless an individual reading selects title-only mode.
 
+## Annual practical exams
+
+Write the question paper and its worked solution in separate Markdown files.
+For example, the first sitting of a Catalan cartography exam has these sources:
+
+```text
+sandbox/assessments/sources/2026-2027/ordinaria/cartografia/r1/ca/statement.md
+sandbox/assessments/sources/2026-2027/ordinaria/cartografia/r1/ca/solution.md
+```
+
+The path identifies the academic year (two consecutive years), sitting, exam,
+revision and language. Start a new year or revision alongside the previous one.
+Keep both sources out of Git and Jekyll; retain a private copy of the editable
+sources when archiving the course. An ordinary practice reading keeps its
+original source path and layout.
+
+Use the same front matter for the two variants, for example:
+
+```yaml
+---
+title: Cartografia aplicada
+lang: ca
+exam_session_label: Primera convocatòria
+exam_tools: [QGIS, LibreOffice Calc, Inkscape]
+---
+```
+
+List only the applications used in that exam. `exam_session_label` is optional;
+the sitting ID is displayed when it is absent. The path selects the variant:
+the first page says **Enunciat** or **Resolució docent**. Both use the practice
+template, including the subject, course codes and logos, and print the edition's
+year, sitting, tools and revision. The manual's current year never replaces the
+exam year. A title-only banner cannot hide this information.
+
+From the Unaltraweb source, with the selected manual PDF image prepared:
+
+```bash
+export MCP_CONSUMER_WORKSPACE=/absolute/course
+PRACTICE_SOURCE=sandbox/assessments/sources/2026-2027/ordinaria/cartografia/r1/ca/statement.md \
+  PRACTICE_VERSION=r1 make manual-practice-pdf-build
+```
+
+Repeat with `solution.md` for the worked paper. The MCP operation is
+`manual_practice_pdf_build(source=..., version="r1")`. Each build returns
+the PDF, its SHA-256 and a separate sealed receipt. In Catalan the outputs are
+`ENUNCIAT.pdf` and `RESOLUCIO.pdf`. Use the receipt of the variant you reviewed
+to [plan its private archive destination](../practice-artifact-storage/#archive-an-assessment-edition).
+
 ## A title without a metadata banner
 
 For a reading whose only opening title should be “Llegiu-me”, select the layout

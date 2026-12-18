@@ -91,7 +91,8 @@ def check_pdf_links(pdf, context):
 def main():
     request = json.loads((SOURCE / "request.json").read_text())
     basename = request["basename"]
-    assert basename in {"LLEGIU-ME", "LEEME", "README"}
+    assert basename in {"LLEGIU-ME", "LEEME", "README", "ENUNCIAT", "RESOLUCIO",
+                        "ENUNCIADO", "SOLUCION", "EXAM", "SOLUTION"}
     filters = request["filters"]
     assert filters == ["practice-layout.lua", "code-blocks.lua", "figure-captions.lua", "practice-finish.lua"]
     with (OUTPUT / "render.log").open("x") as log:

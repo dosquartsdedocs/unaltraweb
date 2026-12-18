@@ -8,7 +8,8 @@
     "practices": {"target": "local", "folder": "sandbox/practices"},
     "assignments": {"target": "local", "folder": "sandbox/assignments"},
     "data_teams": {"target": "local", "folder": "sandbox/data_teams"},
-    "itemarium": {"target": "local", "folder": "sandbox/itemarium"},
+    "exams": {"target": "local", "folder": "sandbox/exams", "assessment_layout": "practical-exams"},
+    "itemarium": {"target": "local", "folder": "sandbox/itemarium", "assessment_layout": "itemarium-exports"},
     "sources": {"target": "local", "folder": "sandbox/sources"}
   }
 }

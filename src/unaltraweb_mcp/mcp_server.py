@@ -483,7 +483,7 @@ def run_server(project: Path, factory: Path) -> None:
 
     @mcp.tool()
     def manual_practice_pdf_build(source: str, version: str, run: str = "", dry_run: bool = False) -> dict[str, Any]:
-        """Build one private landscape practice reading in a retained sandbox job, reusing site metadata and logos. Never publishes or packages course data."""
+        """Build a private practice reading or annual exam statement/solution with the manual's PDF typography and logos."""
         return tools.manual_practice_pdf_build(project, factory, source, version, run=run, dry_run=dry_run)
 
     @mcp.tool()
@@ -524,10 +524,11 @@ def run_server(project: Path, factory: Path) -> None:
 
     @mcp.tool()
     def manual_product_plan(function: str = "", expected_sha256: str = "", manifest: str = "",
-                            manifest_sha256: str = "") -> dict[str, Any]:
-        """Inspect the manual's product routes, or verify a selected manifest and plan its destinations offline."""
+                            manifest_sha256: str = "", assessment: str = "", assessment_sha256: str = "") -> dict[str, Any]:
+        """Plan destinations offline for a selected manifest, sealed exam receipt or original annual Itemarium export."""
         return tools.manual_product_plan(project, function, expected_sha256=expected_sha256,
-                                         manifest=manifest, manifest_sha256=manifest_sha256)
+                                         manifest=manifest, manifest_sha256=manifest_sha256,
+                                         assessment=assessment, assessment_sha256=assessment_sha256)
 
     @mcp.resource("web://product-publication-schema")
     def product_publication_schema_resource() -> str:
