@@ -1,21 +1,21 @@
 {
   "components": {
     "gem": {
-      "artifact": "unaltraweb-0.9.2.gem",
-      "sha256": "a915ddbe1580b5b3946bd19bddb8e533c7ecd5691c3addbd583e5ee06fabe92a"
+      "artifact": "unaltraweb-0.9.3.gem",
+      "sha256": "7c6b1ed54550e221f6e179ee9cb9d3d511f00e4de8ea1458ef517116ff410156"
     },
     "mcp": {
-      "reference": "ghcr.io/dosquartsdedocs/unaltraweb-mcp@sha256:911f137426aaa2307d55dfba1e86c486ae5eae19db6044026636ec89604186d5"
+      "reference": "ghcr.io/dosquartsdedocs/unaltraweb-mcp@sha256:a7f8135c3cd04dc946785e2e3cb8cc7c34c10621ca772326da455585632a1a65"
     },
     "runtime": {
-      "reference": "ghcr.io/dosquartsdedocs/unaltraweb@sha256:beb9401eec5a5a20f404e702d0fb4b8fefa7f197d7c3435e8b59115e533cf1a6"
+      "reference": "ghcr.io/dosquartsdedocs/unaltraweb@sha256:d0156f4dc4431fbe7ab78c44d22f8f746ee227400c3692d62b639797c006424e"
     },
     "wheel": {
-      "artifact": "unaltraweb_mcp-0.9.2-py3-none-any.whl",
-      "sha256": "751380cd9a88e68a70b41ec2ab4a64c1d637e9f9735c5ce5930bb1056a4e9d34"
+      "artifact": "unaltraweb_mcp-0.9.3-py3-none-any.whl",
+      "sha256": "9ceaaffc22ec386fd411703c912582d0956c6dbffc63d93b7d104a8cb581e479"
     }
   },
-  "release": "v0.9.2",
+  "release": "v0.9.3",
   "schema_version": 1,
-  "source_commit": "dd44ce5561a61e0c5fe38db8a982835a54dec6fa"
+  "source_commit": "3c259abc786119813530094cb9f8c9d06adc6b54"
 }
