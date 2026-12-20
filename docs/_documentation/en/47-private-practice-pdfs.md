@@ -237,9 +237,26 @@ Liquid, manual-only component wrappers and automatic bibliography assembly are
 not part of this standalone reading format.
 
 Figures keep their original proportions and fit the usable page automatically.
+For a cropped dialog or toolbar, the author can set a maximum composition width:
+
+```markdown
+![Copy the map extent](captures/copia-extensio.png "Copy the extent of the main map."){width=45%}
+```
+
+Percentages refer to the current text width. Positive `mm`, `cm`, `in`, `pt`,
+`bp` and `px` widths are also supported (`px` uses 96 dpi). The requested width
+is a maximum, capped to the line width; the available page height can make the
+image smaller. Neither limit changes the intrinsic aspect ratio. An absent
+`width` keeps the default full-width/available-height fit. A `height` attribute
+does not override the caption-aware height limit. Invalid widths fail before
+LaTeX instead of becoming raw TeX. Image-analysis tools may describe the crop
+and suggest a size, but the author decides the composition width.
+
 Their captions are measured before allocating image height. A complete figure
 moves to the next page when it cannot fit; it is not reduced to fill a small
-space at the bottom. Tables are centred, with repeated headers and captions on
+space at the bottom. The figure reserves 8 pt before its caption, discarded at
+the start of a page; the separate caption-to-image gap remains 14 pt. Tables are
+centred, with repeated headers and captions on
 continued pages. Review long tables and dense screenshots at the intended size.
 
 ## Keep the material private

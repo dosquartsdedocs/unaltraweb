@@ -38,19 +38,27 @@ $endif$
 \newsavebox{\PracticeImageBox}
 \newsavebox{\PracticeFigureBox}
 \newlength{\PracticeImageHeight}
+\newlength{\PracticeImageWidth}
 \newlength{\PracticeFigureHeight}
+\newlength{\PracticeFigureSpace}
+\newlength{\PracticeBeforeCaptionGap}
 \newlength{\PracticeCaptionGap}
+\setlength{\PracticeBeforeCaptionGap}{8pt}
 \setlength{\PracticeCaptionGap}{14pt}
-\newcommand{\PracticeFigure}[2]{%
+\newcommand{\PracticeFigure}[3][\linewidth]{%
   \par\begingroup
   \setlength{\parskip}{0pt}%
-  \setbox\PracticeCaptionBox=\vbox{\hsize=\linewidth\captionsetup{type=figure}#1\par}%
+  \setbox\PracticeCaptionBox=\vbox{\hsize=\linewidth\captionsetup{type=figure}#2\par}%
   \setlength{\PracticeImageHeight}{\dimexpr\textheight-\ht\PracticeCaptionBox-\dp\PracticeCaptionBox-\PracticeCaptionGap-2pt\relax}%
   \ifdim\PracticeImageHeight<\baselineskip
     \PackageError{unaltraweb-practice}{Figure caption exceeds the usable page height}{Shorten the caption or split the figure.}%
   \fi
-  \setkeys{Gin}{width=\linewidth,height=\PracticeImageHeight,keepaspectratio}%
-  \sbox{\PracticeImageBox}{#2}%
+  \setlength{\PracticeImageWidth}{#1}%
+  \ifdim\PracticeImageWidth>\linewidth
+    \setlength{\PracticeImageWidth}{\linewidth}%
+  \fi
+  \setkeys{Gin}{width=\PracticeImageWidth,height=\PracticeImageHeight,keepaspectratio}%
+  \sbox{\PracticeImageBox}{#3}%
   \setbox\PracticeFigureBox=\vbox{%
     \hsize=\linewidth\offinterlineskip
     \hbox to\linewidth{\hfil\usebox{\PracticeCaptionBox}\hfil}%
@@ -58,7 +66,13 @@ $endif$
     \hbox to\linewidth{\hfil\usebox{\PracticeImageBox}\hfil}%
   }%
   \setlength{\PracticeFigureHeight}{\dimexpr\ht\PracticeFigureBox+\dp\PracticeFigureBox+2pt\relax}%
-  \Needspace{\PracticeFigureHeight}%
+  \setlength{\PracticeFigureSpace}{\PracticeFigureHeight}%
+  \ifdim\pagetotal>0pt
+    \addtolength{\PracticeFigureSpace}{\PracticeBeforeCaptionGap}%
+  \fi
+  \Needspace{\PracticeFigureSpace}%
+  % Discard this glue at a page start, including a break taken by Needspace.
+  \vspace{\PracticeBeforeCaptionGap}%
   \nointerlineskip\usebox{\PracticeFigureBox}\par
   \endgroup\addvspace{1em}%
 }

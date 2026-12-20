@@ -261,6 +261,29 @@ class PracticeTitleRepresentationHostTests(unittest.TestCase):
                 self.assertIn(phrase, capability_source)
 
 
+class PracticeFigureLayoutHostTests(unittest.TestCase):
+    def test_caption_clearance_is_reserved_separately_and_discardable(self):
+        template = (ROOT / "scripts/manual/templates/practice.tex").read_text()
+        self.assertIn(r"\setlength{\PracticeBeforeCaptionGap}{8pt}", template)
+        self.assertIn(r"\setlength{\PracticeCaptionGap}{14pt}", template)
+        self.assertIn(r"\addtolength{\PracticeFigureSpace}{\PracticeBeforeCaptionGap}", template)
+        self.assertIn(r"\Needspace{\PracticeFigureSpace}", template)
+        self.assertIn(r"\vspace{\PracticeBeforeCaptionGap}", template)
+        self.assertNotIn(r"\vspace*{\PracticeBeforeCaptionGap}", template)
+        self.assertIn(r"\ifdim\pagetotal>0pt", template)
+
+    def test_editorial_width_and_page_height_share_one_aspect_preserving_fit(self):
+        template = (ROOT / "scripts/manual/templates/practice.tex").read_text()
+        self.assertIn(r"\newcommand{\PracticeFigure}[3][\linewidth]", template)
+        self.assertIn(r"\ifdim\PracticeImageWidth>\linewidth", template)
+        self.assertIn(r"width=\PracticeImageWidth,height=\PracticeImageHeight,keepaspectratio", template)
+        self.assertIn(r"\textheight-\ht\PracticeCaptionBox-\dp\PracticeCaptionBox-\PracticeCaptionGap-2pt", template)
+        guide = (ROOT / "docs/_documentation/en/47-private-practice-pdfs.md").read_text()
+        self.assertIn("{width=45%}", guide)
+        self.assertIn("author decides", guide)
+        self.assertIn("14 pt", guide)
+
+
 class PracticePdfFixture(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -691,6 +714,14 @@ class PracticePdfTests(PracticePdfFixture):
 
 @unittest.skipUnless(os.environ.get("UNALTRAWEB_PRACTICE_TEST_IMAGE") and shutil.which("docker"), "Explicitly prepared PDF Docker image required")
 class PracticePdfIntegrationTests(PracticePdfFixture):
+    def test_real_worker_measures_figure_clearance_width_and_page_boundaries(self):
+        self.image.stop()
+        from practice_figure_layout_smoke import exercise
+
+        result = exercise(self.project / "geometry", os.environ["UNALTRAWEB_PRACTICE_TEST_IMAGE"])
+        self.assertEqual(result["mode"], "native-regression")
+        self.assertEqual(len(result["cases"]), 9)
+
     def test_real_worker_renders_and_reuses_private_handout(self):
         self.image.stop()
         from PIL import Image

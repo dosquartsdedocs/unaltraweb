@@ -1,6 +1,25 @@
 -- Private practice PDFs use their own counters, pagination and image policy.
 local assets = {}
 
+-- Only numeric editorial dimensions cross into the private TeX macro.
+-- Percentages are relative to its local line width; physical sizes use points.
+local function maximum_width(value)
+  if value == nil then return nil end
+  local number, unit = value:match("^([%d%.]+)(%%)$")
+  if not number then number, unit = value:match("^([%d%.]+)(%a+)$") end
+  number = tonumber(number)
+  assert(number and number > 0 and number < math.huge,
+    "Practice figure width must be a positive number with %, mm, cm, in, pt, bp or px")
+  if unit == "%" then
+    return string.format("%.8f\\linewidth", math.min(number, 100) / 100)
+  end
+  local points = {mm = 72.27 / 25.4, cm = 72.27 / 2.54, ["in"] = 72.27,
+                  pt = 1, bp = 72.27 / 72, px = 72.27 / 96}
+  assert(points[unit], "Practice figure width uses an unsupported unit")
+  -- Stay within TeX's dimension range; the macro also caps to its line width.
+  return string.format("%.8fpt", math.min(number * points[unit], 16000))
+end
+
 local function metadata(meta)
   for original, target in pairs(meta["practice-assets"] or {}) do
     assets[original] = pandoc.utils.stringify(target)
@@ -19,6 +38,8 @@ local function figure(element)
     and #element.content[1].content == 1 and element.content[1].content[1].t == "Image",
     "Practice figures require one standalone image")
   local picture = element.content[1].content[1]
+  -- Overwrite any author-supplied internal attribute, even without a width.
+  picture.attributes["data-practice-max-width"] = maximum_width(picture.attributes.width)
   picture.attributes.width = nil
   picture.attributes.height = nil
   if picture.title ~= "" then
