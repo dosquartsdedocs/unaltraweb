@@ -126,3 +126,43 @@ versions remain unchanged. A later selection must reference a real integrated
 record-bearing ancestor. Initial runtime/MCP candidates are not the final tuple;
 no final receipt, coordinated tag, language-package publication, GitHub Release,
 live-client activation or teaching-content adoption is claimed here.
+
+## Reviewed core, workflow and PDF selection
+
+Record ancestor `ad3e062e8649da7e5fa89e11b6a0477b1bf0d23f` normally integrated
+the verified worker record through
+[PR169](https://github.com/dosquartsdedocs/unaltraweb/pull/169), preserving the
+previous selections. This following source phase selects that real ancestor
+for the independent consumer core and reusable deployment workflow. Its native
+gem version is `0.9.3`; `consumer-core.json` declares the same binding.
+
+The selected PDF is
+`ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:ebf0a1189faf2f7ca8814e0ee145bd7108fc4cf55bc81765458fc4ac0312e081`,
+with actual producer `41b0ac76cc5e2c7887473a4e18128d42d13da30c` and observed
+native source version `0.9.3`. Its signed producer, complete packaged BOM and
+Docker-copied source bytes were independently verified above. The selected
+workflow's own provider contract contains that exact worker/producer record.
+Earlier records and independent computation/capture/QGIS/visual-helper versions
+remain intact.
+
+A separate retained repetition uses that immutable worker and its actual
+producer source with the original real crop. All nine native Pandoc/XeLaTeX
+cases pass; every receipt matches the final template/layout/finish hashes.
+All measured geometry is exactly equal to the qualified source correction:
+the 8 pt preceding clearance, unchanged caption-to-image gap and default
+dimensions, 45% crop, height cap, multiline caption and page-boundary behavior.
+No teaching source or prior run was overwritten.
+
+This selection is not a self-digest or a final candidate receipt. The final
+runtime/MCP candidates and original gem/wheel bytes must still come from the
+same reviewed final main source through the original workflows. The later
+build-verification PDF is not substituted for this independently selected
+immutable worker. Coordinated tag, OCI promotion, OIDC package publication,
+Release and public-byte readback remain separate gates.
+
+Read-only inspection also found that the installed gaContExt kit
+`ae5a91cd1473e13e3fb2bc119507f76e62de7de5aa4f6841d8f566824f48c9cd`
+admits native Unaltraweb points only through `0.8.1`, not `0.9.3`.
+No kit modification, downgrade, bypass, client-configuration change or
+live activation is implied by this source selection. A verified software
+installation and a managed live-client update remain distinct outcomes.
