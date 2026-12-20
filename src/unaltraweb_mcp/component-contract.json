@@ -40,6 +40,10 @@
       {
         "reference": "ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:65d4af9e2c39a4c0e0ab3f16466d395de1511bcd7fa063e837263642efb288b4",
         "producer_sha": "a440d101f45bc5b55089aba2e5f6e9e4b2df34e1"
+      },
+      {
+        "reference": "ghcr.io/dosquartsdedocs/unaltraweb-manual-pdf@sha256:ebf0a1189faf2f7ca8814e0ee145bd7108fc4cf55bc81765458fc4ac0312e081",
+        "producer_sha": "41b0ac76cc5e2c7887473a4e18128d42d13da30c"
       }
     ],
     "caller_migrations": [
