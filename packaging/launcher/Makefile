@@ -1,5 +1,5 @@
 # Installed Docker profile. No core source, Python runtime or image build here.
-MCP_RELEASE_IMAGE ?= ghcr.io/dosquartsdedocs/unaltraweb-mcp:0.9.2
+MCP_RELEASE_IMAGE ?= ghcr.io/dosquartsdedocs/unaltraweb-mcp:0.9.3
 override MCP_RELEASE_IMAGE := $(value MCP_RELEASE_IMAGE)
 export MCP_RELEASE_IMAGE
 
