@@ -76,15 +76,18 @@ class PracticeFigureLayoutIntegrationTests(unittest.TestCase):
                     self.assertGreaterEqual(row["caption_lines"], 3)
 
     def test_height_cap_page_break_and_discarded_top_clearance(self):
-        for attributes in ("", "{width=45% height=500mm}"):
-            with self.subTest(attributes=attributes), tempfile.TemporaryDirectory() as directory:
-                row = self.render(Path(directory), attributes=attributes, large=True, opening=True)
+        for attributes, multiline in (("", False), ("{width=45% height=500mm}", False),
+                                      ("{width=45% height=500mm}", True)):
+            with self.subTest(attributes=attributes, multiline=multiline), tempfile.TemporaryDirectory() as directory:
+                row = self.render(Path(directory), attributes=attributes, large=True, opening=True, multiline=multiline)
                 self.assertEqual(row["pages"], 2, row)
                 self.assertEqual(row["caption_page"], 1)
                 self.assertLess(row["caption_top"], 20 * MM + 5)
                 self.assertLessEqual(row["image"]["bottom"], 190 * MM + .1)
                 self.assertLess(row["image"]["width"], .45 * 257 * MM)
                 self.assertAlmostEqual(row["image"]["width"] / row["image"]["height"], 2 / 3, delta=.001)
+                if multiline:
+                    self.assertGreaterEqual(row["caption_lines"], 3)
 
     def test_invalid_widths_fail_and_internal_attribute_is_not_trusted(self):
         for width in ("0%", "-1%", "45evil", "nan%", "45%;write18"):
