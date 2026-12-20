@@ -12,9 +12,14 @@ local function figures(blocks)
       figure = pandoc.List()
     elseif figure and block.t == "RawBlock" and block.text == "\\end{figure}" then
       assert(#figure == 2, "Practice figures require one caption and one image")
+      local picture = figure[2].content[1]
+      assert(picture and picture.t == "Image", "Practice figures require one image")
+      local width = picture.attributes["data-practice-max-width"]
+      picture.attributes["data-practice-max-width"] = nil
       local caption = pandoc.write(pandoc.Pandoc({figure[1]}), "latex"):gsub("%s+$", "")
       local image = pandoc.write(pandoc.Pandoc({figure[2]}), "latex"):gsub("%s+$", "")
-      result:insert(pandoc.RawBlock("latex", "\\PracticeFigure{" .. caption .. "}{" .. image .. "}"))
+      local option = width and ("[" .. width .. "]") or ""
+      result:insert(pandoc.RawBlock("latex", "\\PracticeFigure" .. option .. "{" .. caption .. "}{" .. image .. "}"))
       figure = nil
     elseif figure then figure:insert(block)
     else result:insert(block) end
